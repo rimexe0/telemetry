@@ -19,6 +19,8 @@ type ActivityWatchAPI struct {
 	// Site answers the browser extension's site checks when the blocker runs.
 	Site    func(host, address string) awserver.SiteDecision
 	Browser func() awserver.BrowserStatus
+	// TrimFailed hears that a trimmed page was closed, and what was seen.
+	TrimFailed func(host, address, what string)
 	// CheckIn hears the extension's requests when the blocker runs.
 	CheckIn func(remote string, incognito *bool)
 	// Tabs hears the titles of the tabs each copy of the extension shows.
@@ -51,7 +53,7 @@ func (a *ActivityWatchAPI) Run(ctx context.Context, host Host) error {
 		return fmt.Errorf("listen %s (is aw-server still running?): %w", a.Listen, err)
 	}
 	server := &http.Server{
-		Handler: awserver.Handler{Store: host.Store, Hostname: host.Hostname, Version: a.Version, Site: a.Site, Status: a.Browser, CheckIn: a.CheckIn, Tabs: a.Tabs, Changes: a.Changes, ExtensionVersion: a.ExtensionVersion, ExtensionPackage: a.ExtensionPackage,
+		Handler: awserver.Handler{Store: host.Store, Hostname: host.Hostname, Version: a.Version, Site: a.Site, TrimFailed: a.TrimFailed, Status: a.Browser, CheckIn: a.CheckIn, Tabs: a.Tabs, Changes: a.Changes, ExtensionVersion: a.ExtensionVersion, ExtensionPackage: a.ExtensionPackage,
 			FirefoxPackage: a.FirefoxPackage, Budget: a.Budget, Device: a.Device},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

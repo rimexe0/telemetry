@@ -86,6 +86,21 @@ w.tick(); w.found["ytd-compact-video-renderer"] = true; w.tick();
 check("a feed showing through covers the page", w.covered && !w.styled);
 w.send(true, "youtube"); check("and it stays covered on the next decision", w.covered && !w.styled);
 w.send(false); w.send(true, "youtube"); check("until the block ends", !w.covered && w.styled);
+check("what was seen is reported", w.messages.some((m) => m.type === "trim-failed" && m.what === "showing ytd-compact-video-renderer"));
+w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: "youtube", found: { 'ytd-browse[page-subtype="home"]': true, "ytd-watch-flexy #related": true } });
+w.tick(); w.found["ytd-compact-video-renderer"] = true; w.tick();
+check("a feed showing through on one page covers it", w.covered);
+w.found["ytd-compact-video-renderer"] = false; w.location.href = "https://x.com/watch"; w.location.pathname = "/watch"; w.tick();
+check("the next page of the tab is checked afresh", !w.covered && w.styled);
+w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: "youtube", pathname: "/results", found: { "ytd-search": true } });
+w.tick(12); check("search results stay trimmed", !w.covered && w.styled);
+// A video opened from the results: the trim's check may run before the
+// address check notices the new page, and the video page builds its parts
+// in the next seconds.
+w.location.href = "https://x.com/watch?v=a"; w.location.pathname = "/watch"; w.tick();
+check("a video opened from search is given time to load", !w.covered && w.styled && !w.messages.some((m) => m.type === "trim-failed") && w.paused === 0);
+w.found["ytd-watch-flexy #related"] = true; w.tick(12);
+check("and stays trimmed once loaded", !w.covered && w.styled);
 w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: (url) => (url.includes("watch") ? "youtube" : undefined), pathname: "/watch", found: { "ytd-watch-flexy #related": true } });
 w.location.href = "https://x.com/shorts/a"; w.location.pathname = "/shorts/a"; w.tick();
 check("a page of the site that is not trimmed is covered", w.covered && !w.styled);

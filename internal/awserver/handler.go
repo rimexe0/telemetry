@@ -29,6 +29,10 @@ type Handler struct {
 	// the Telemetry browser extension. address is the page's full address
 	// when the extension sends it.
 	Site func(host, address string) SiteDecision
+	// TrimFailed, when set, hears that a trimmed page stopped looking as the
+	// extension knows it and was closed: the page's address and what was
+	// seen, such as a feed's selector showing.
+	TrimFailed func(host, address, what string)
 	// Status, when set, describes the decision in force for the extension.
 	Status func() BrowserStatus
 	// CheckIn, when set, hears each request from the Telemetry extension:
@@ -142,6 +146,23 @@ func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			decision = h.Site(host, request.URL.Query().Get("url"))
 		}
 		writeJSON(writer, http.StatusOK, decision)
+		return
+	}
+	if request.URL.Path == "/api/telemetry/trim-failed" && request.Method == http.MethodPost {
+		var input struct {
+			Host string `json:"host"`
+			URL  string `json:"url"`
+			What string `json:"what"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 4<<10)).Decode(&input); err != nil {
+			writeError(writer, http.StatusBadRequest, "body must be {host, url, what}")
+			return
+		}
+		host := strings.ToLower(strings.TrimSpace(input.Host))
+		if h.TrimFailed != nil && host != "" {
+			h.TrimFailed(host, input.URL, input.What)
+		}
+		writer.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if request.URL.Path == "/api/telemetry/budget" && request.Method == http.MethodGet && h.Budget != nil {

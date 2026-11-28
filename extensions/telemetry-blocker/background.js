@@ -8,6 +8,8 @@ const EVENTS = "ws://127.0.0.1:5600/api/telemetry/events";
 // the server with this computer's credentials; the extension holds none.
 const BUDGET = "http://127.0.0.1:5600/api/telemetry/budget";
 const DEVICE = "http://127.0.0.1:5600/api/telemetry/device/";
+// Where a trimmed page that was closed is reported, with what was seen.
+const TRIM_FAILED = "http://127.0.0.1:5600/api/telemetry/trim-failed";
 // The scripts every page runs, in order.
 const PAGE_SCRIPTS = ["door.js", "cover.js"];
 
@@ -99,6 +101,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     case "budget":
       budget().then(reply);
       return true;
+    case "trim-failed":
+      fetch(TRIM_FAILED, {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ host: message.host, url: message.url, what: message.what }),
+      }).catch(() => {});
+      return false;
     case "sitting":
       Promise.all([budget(), sittingSeconds()]).then(([status, seconds]) => reply({ status, sitting: seconds }));
       return true;

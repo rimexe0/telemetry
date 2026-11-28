@@ -232,6 +232,7 @@ func buildModules(names, listen, t3Dir, t3Token, t3MCPToken, extensionDir, notic
 	// The browser extension asks the local API; the blocker answers.
 	if api != nil && blocker != nil {
 		api.Site, api.Browser, api.CheckIn = blocker.SiteDecision, blocker.BrowserStatus, blocker.ExtensionCheckIn
+		api.TrimFailed = blocker.TrimFailed
 		api.Changes, api.Tabs = blocker.Changes, blocker.ExtensionTabs
 		api.Budget, api.Device = func() any { return blocker.Budget() }, blocker.DeviceCall
 		api.ExtensionVersion = func() string { return keptExtensionVersion(extensionDir) }

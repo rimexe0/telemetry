@@ -493,6 +493,44 @@ func (b *Blocker) recordSite(site, trim string, decision policy.Decision) {
 	}
 }
 
+// TrimFailed records that the extension closed a trimmed page because it no
+// longer looked as the extension knows it, with the page's path and what was
+// seen, so the change can be found and the trim fixed (owner 2026-11-28: a
+// YouTube video closed while trimmed, and nothing said why). The query
+// string is left out; at most one record a minute per site and finding.
+func (b *Blocker) TrimFailed(site, address, what string) {
+	now := time.Now()
+	path := address
+	if parsed, err := url.Parse(address); err == nil && parsed.Path != "" {
+		path = parsed.Path
+	}
+	if len(what) > 200 {
+		what = what[:200]
+	}
+	key := fmt.Sprintf("trim-failed:%s:%s:%d", site, what, now.Unix()/60)
+	b.mu.Lock()
+	host, seen := b.host, b.lastSites[key]
+	if host != nil && !seen {
+		if len(b.lastSites) > 100 {
+			b.lastSites = map[string]bool{}
+		}
+		b.lastSites[key] = true
+	}
+	b.mu.Unlock()
+	if host == nil || seen {
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{"site": site, "path": path, "what": what})
+	observation := model.Observation{
+		SourceInstanceKey: "telemetry-desktop:" + host.DeviceID + ":policy", SourceKind: "desktop_policy", DeviceID: host.DeviceID,
+		SourceRecordKey: key, Kind: "desktop.trim_failed", OccurredAt: now.UTC(), CollectedAt: now.UTC(),
+		SourceSchemaVersion: "desktop-policy-1", OriginalPayload: payload,
+	}
+	if observation.Normalize() == nil {
+		host.Queue.Enqueue(context.Background(), observation, now)
+	}
+}
+
 // BrowserStatus describes the decision in force for the extension's popup,
 // and when distractions are next blocked.
 func (b *Blocker) BrowserStatus() awserver.BrowserStatus {

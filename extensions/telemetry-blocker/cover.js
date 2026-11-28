@@ -23,9 +23,11 @@
   let trimTimer = null;
   let trimmed = null;
   // Set once a trim fails on this page; the site stays covered until the
-  // block ends or the page is loaded again.
+  // block ends or the tab goes to another page, which is checked afresh
+  // (owner 2026-11-28: one failure closed every later YouTube page in the tab).
   let trimFailed = false;
   let ticksOnAddress = 0;
+  let ticksFor = location.href;
   // The door screen on the cover and the counter on an open distraction,
   // worded by door.js. Without it, or with the budget off, the cover is as
   // before and there is no counter.
@@ -95,12 +97,22 @@
     if (!trim) return;
     if (!trimStyle.isConnected) document.documentElement.append(trimStyle);
     trim.tidy();
+    // Counted for the address the check sees, not the one last checked with
+    // the collector: opening a video from search changes the address up to a
+    // second before that check notices, and the old page's seconds closed the
+    // new page before it was built (owner 2026-11-28).
+    if (location.href !== ticksFor) {
+      ticksFor = location.href;
+      ticksOnAddress = 0;
+    }
     ticksOnAddress++;
-    const leaked = trim.leaks.some((selector) => [...document.querySelectorAll(selector)].some(onScreen));
+    const leaked = trim.leaks.find((selector) => [...document.querySelectorAll(selector)].some(onScreen));
     const expected = trim.expects(location.pathname);
     const missing = expected && ticksOnAddress >= 10 && document.readyState === "complete" && !document.querySelector(expected);
     if (leaked || missing) {
       trimFailed = true;
+      // What was seen goes to the collector's log, so the change can be found.
+      chrome.runtime.sendMessage({ type: "trim-failed", host: location.hostname, url: location.href, what: leaked ? "showing " + leaked : "missing " + expected }, () => void chrome.runtime.lastError);
       apply(trimmed);
     }
   }
@@ -381,6 +393,7 @@
     if (location.href === address) return;
     address = location.href;
     ticksOnAddress = 0;
+    trimFailed = false;
     check();
   }, 1000);
   document.addEventListener("telemetry-cover-replaced", () => {
