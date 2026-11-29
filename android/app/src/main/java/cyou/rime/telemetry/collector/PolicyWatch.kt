@@ -19,13 +19,35 @@ object PolicyWatch {
     private const val CHANNEL = "telemetry-checkins"
     private const val NOTIFICATION_ID = 4201
 
-    /** With fetch false, applies the cached answer as it is, such as one that just arrived. */
-    fun check(context: Context, fetch: Boolean = true) {
+    /** One talk with the server at a time; a check that finds one running applies the cached answer. */
+    private val talking = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** An answer fetched or confirmed this recently is not fetched again, unless [check] is forced. */
+    private val RECENT: java.time.Duration = java.time.Duration.ofSeconds(20)
+
+    /**
+     * With fetch false, applies the cached answer as it is, such as one that
+     * just arrived. With [force], fetches even an answer that is recent.
+     */
+    fun check(context: Context, fetch: Boolean = true, force: Boolean = false) {
+        val talk = fetch && talking.compareAndSet(false, true)
+        try {
+            if (talk) talk(context, force)
+            apply(context)
+        } finally {
+            if (talk) talking.set(false)
+        }
+    }
+
+    private fun talk(context: Context, force: Boolean) {
         // Habit edits and ticks made while the server was down go out first, oldest first.
-        if (fetch) runCatching { HabitEdits.flush(context) }
-        if (fetch) runCatching { HabitTicks.flush(context) }
-        if (fetch) runCatching { EarnActions.flush(context) }
-        if (fetch) NowCache.refresh(context)
+        runCatching { HabitEdits.flush(context) }
+        runCatching { HabitTicks.flush(context) }
+        runCatching { EarnActions.flush(context) }
+        runCatching { Door.flush(context) }
+        if (force || !NowCache.fresh(context, RECENT)) NowCache.refresh(context)
+    }
+
+    private fun apply(context: Context) {
         val entry = NowCache.read(context)
         IncidentWatch.check(context, entry?.json)
         runCatching { PlaceReminders.evaluate(context, notify = false) }

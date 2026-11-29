@@ -25,12 +25,21 @@ data class BlockDecision(
 object BlockPolicy {
     private const val CLOCK_TOLERANCE_SECONDS = 600L
 
+    /** The last answer's timeline, parsed once: the block screen asks at every app switch. */
+    private class Memo(val json: String, val timeline: JSONArray?)
+    @Volatile private var memo: Memo? = null
+
+    private fun timeline(json: String): JSONArray? {
+        memo?.let { if (it.json === json || it.json == json) return it.timeline }
+        return JSONObject(json).optJSONArray("timeline").also { memo = Memo(json, it) }
+    }
+
     /**
      * The decision covering [now], or null when the cache does not cover it.
      * A missing or out-of-date cache never blocks anything.
      */
     fun at(json: String, now: Instant): BlockDecision? {
-        val timeline = JSONObject(json).optJSONArray("timeline") ?: return null
+        val timeline = timeline(json) ?: return null
         if (timeline.length() == 0) return null
         // Tolerate a device clock running a little behind the server's.
         val first = timeline.getJSONObject(0)
@@ -64,7 +73,7 @@ object BlockPolicy {
      * ends, or null when [now] is not in one: how long a break or focus lasts.
      */
     fun runUntil(json: String, now: Instant, wanted: (BlockDecision) -> Boolean): Instant? {
-        val timeline = runCatching { JSONObject(json).optJSONArray("timeline") }.getOrNull() ?: return null
+        val timeline = runCatching { timeline(json) }.getOrNull() ?: return null
         var end: Instant? = null
         for (index in 0 until timeline.length()) {
             val segment = timeline.optJSONObject(index) ?: continue
@@ -82,7 +91,7 @@ object BlockPolicy {
 
     /** The next moment after [now] at which the cached timeline's decision changes. */
     fun nextChange(json: String, now: Instant): Instant? {
-        val timeline = runCatching { JSONObject(json).optJSONArray("timeline") }.getOrNull() ?: return null
+        val timeline = runCatching { timeline(json) }.getOrNull() ?: return null
         for (index in 0 until timeline.length()) {
             val segment = timeline.optJSONObject(index) ?: continue
             val from = runCatching { Instant.parse(segment.getString("from")) }.getOrNull() ?: continue
@@ -114,7 +123,7 @@ object BlockPolicy {
      * segments covering [now] in the cached timeline.
      */
     fun bedtimeUntil(json: String, now: Instant): Instant? {
-        val timeline = runCatching { JSONObject(json).optJSONArray("timeline") }.getOrNull() ?: return null
+        val timeline = runCatching { timeline(json) }.getOrNull() ?: return null
         var end: Instant? = null
         for (index in 0 until timeline.length()) {
             val segment = timeline.getJSONObject(index)

@@ -119,10 +119,11 @@ object HomeState {
         return HabitDay.today(now, zone, clock, saved.budget?.day)
     }
 
-    fun today(saved: Saved, now: Instant, zone: ZoneId): TodayState {
+    /** [pending] is a door asked for or cancelled on the phone that the server has not answered yet. */
+    fun today(saved: Saved, now: Instant, zone: ZoneId, pending: DoorPending = DoorPending()): TodayState {
         val bedtimes = HabitDay.bedtimes(saved.nowJson)
         val clock = HabitDay.dayStartClock(bedtimes, HabitDay.timelineEnd(saved.nowJson), zone)
-        val cached = saved.budget
+        val cached = pending.apply(saved.budget)
         val day = HabitDay.today(now, zone, clock, cached?.day)
         val forToday = cached?.takeIf { it.day == day }
         val habits = TodayHabits.list(day, cached, saved.habits, saved.queued)?.let { list -> withEdits(list, saved) }

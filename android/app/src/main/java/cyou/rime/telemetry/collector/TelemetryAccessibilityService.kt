@@ -67,11 +67,13 @@ class TelemetryAccessibilityService : AccessibilityService() {
     private var foreground = ""
     private val sitting = Sitting()
 
-    private var doorBusy = false
     private var doorMessage: String? = null
     private var reconciledDoor = 0L
     private var ticking = false
     private var grayscaleObserver: ContentObserver? = null
+    /** Grayscale may need root, which can take seconds; never on the main thread. */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val grayscaleQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -79,9 +81,7 @@ class TelemetryAccessibilityService : AccessibilityService() {
         systemSafe = PolicyEvents.systemSafe(this)
         // Switching grayscale off in quick settings is seen at once, not at the next app switch.
         grayscaleObserver = object : ContentObserver(main) {
-            override fun onChange(selfChange: Boolean) {
-                runCatching { Grayscale.reconcile(this@TelemetryAccessibilityService, currentDecision()) }
-            }
+            override fun onChange(selfChange: Boolean) = reconcileGrayscale()
         }.also { observer ->
             runCatching { contentResolver.registerContentObserver(Settings.Secure.getUriFor(Grayscale.ENABLED), false, observer) }
         }
@@ -97,7 +97,7 @@ class TelemetryAccessibilityService : AccessibilityService() {
         if (pkg.isBlank() || pkg == "com.android.systemui") return
         val decision = currentDecision()
         // The wind-down turns the screen gray on time, at the next app switch.
-        runCatching { Grayscale.reconcile(this, decision) }
+        reconcileGrayscale()
         // Keyboards, popups and toasts are not full screen; the app is still
         // underneath them. This app's own overlays are not an app in front.
         val ownOverlay = pkg == packageName && event.className?.toString()?.endsWith("Activity") != true
@@ -145,12 +145,37 @@ class TelemetryAccessibilityService : AccessibilityService() {
 
     private fun currentDecision(): BlockDecision? = entry()?.let { BlockPolicy.current(this, it.second) }
 
-    /** The cached budget when it is on; parsed once per answer. */
+    /** Grayscale follows the decision in the background; a check already waiting covers this one. */
+    private fun reconcileGrayscale() {
+        if (!grayscaleQueued.compareAndSet(false, true)) return
+        val app = applicationContext
+        runCatching {
+            worker.execute {
+                grayscaleQueued.set(false)
+                runCatching { Grayscale.reconcile(app, NowCache.read(app)?.let { BlockPolicy.current(app, it.json) }) }
+            }
+        }.onFailure { grayscaleQueued.set(false) }
+    }
+
+    /** The cached budget when it is on, parsed once per answer, with the door asked for or cancelled here on top. */
     private fun budget(): BudgetView? {
         val json = entry()?.second ?: return null
-        cachedBudget?.takeIf { it.first === json }?.let { return it.second }
-        // With earned distractions on, the budget, its door and counter are not shown.
-        return Budget.parse(json)?.takeIf { it.enabled && !Earn.enabled(json) }.also { cachedBudget = json to it }
+        val parsed = cachedBudget?.takeIf { it.first === json }?.second
+            // With earned distractions on, the budget, its door and counter are not shown.
+            ?: Budget.parse(json)?.takeIf { it.enabled && !Earn.enabled(json) }.also { cachedBudget = json to it }
+        return Door.pending(this).apply(parsed)
+    }
+
+    /** A door asked for or cancelled, or the server's answer to one: the block screen follows. Any thread. */
+    fun doorChanged() {
+        main.post {
+            if (overlay == null) return@post
+            Door.takeNotice(this)?.let { doorMessage = it }
+            cached = null
+            val decision = currentDecision()
+            if (decision != null && BlockPolicy.shouldBlock(decision, blockedPackage, systemSafe)) showOverlay(decision) else removeOverlay()
+            scheduleTick()
+        }
     }
 
     override fun onInterrupt() = removeAll()
@@ -159,6 +184,7 @@ class TelemetryAccessibilityService : AccessibilityService() {
         if (connected === this) connected = null
         grayscaleObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         removeAll()
+        worker.shutdown()
         super.onDestroy()
     }
 
@@ -175,7 +201,9 @@ class TelemetryAccessibilityService : AccessibilityService() {
 
     private fun showOverlay(decision: BlockDecision) {
         val entry = entry()
-        val key = listOf(decision.mode, decision.reason, entry?.first, entry?.second?.hashCode(), doorMessage, doorBusy, blockedPackage).joinToString("|")
+        val door = budget()?.door
+        val stale = entry != null && Duration.between(entry.first, Instant.now()) > STALE
+        val key = listOf(decision.mode, decision.reason, stale, entry?.second?.hashCode(), door?.id, door?.state, doorMessage, blockedPackage).joinToString("|")
         if (overlay != null && key == overlayKey) return
         overlayKey = key
         val existing = overlay
@@ -221,7 +249,6 @@ class TelemetryAccessibilityService : AccessibilityService() {
         fun label(value: String) = text(value, 12f, bold = true, bottom = pad / 6).apply { letterSpacing = 0.12f; setPadding(0, pad / 3, 0, pad / 6) }
         fun button(value: String, onClick: () -> Unit) = Button(this).apply {
             text = value
-            isEnabled = !doorBusy
             setOnClickListener { onClick() }
         }.also(container::addView)
 
@@ -276,7 +303,7 @@ class TelemetryAccessibilityService : AccessibilityService() {
                 container.addView(View(this), LinearLayout.LayoutParams(1, pad / 2))
                 if (budget.doorAvailable) {
                     button("Back", ::back)
-                    button(if (doorBusy) "Asking the server…" else "Still want it", ::stillWantIt)
+                    button("Still want it", ::stillWantIt)
                 } else {
                     button("Go back", ::goHome)
                 }
@@ -305,31 +332,15 @@ class TelemetryAccessibilityService : AccessibilityService() {
         Thread { runCatching { Door.back(app, decision, pkg) } }.start()
     }
 
-    private fun stillWantIt() = doorCall { Door.request(it) }
-
-    private fun cancelDoor(id: Long) = doorCall { Door.cancel(it, id) }
-
-    private fun doorCall(call: (android.content.Context) -> Door.Outcome) {
-        if (doorBusy) return
-        doorBusy = true
+    /** The wait shows at once; the request goes in the background ([Door.ask]). */
+    private fun stillWantIt() {
         doorMessage = null
-        currentDecision()?.let(::showOverlay)
-        val app = applicationContext
-        Thread {
-            val outcome = runCatching { call(app) }.getOrDefault(Door.Outcome.Unreachable)
-            main.post {
-                doorBusy = false
-                doorMessage = when (outcome) {
-                    is Door.Outcome.Done -> null
-                    is Door.Outcome.Refused -> outcome.message
-                    Door.Outcome.Unreachable -> Door.UNREACHABLE
-                }
-                cached = null
-                val decision = currentDecision()
-                if (overlay != null && decision != null && BlockPolicy.shouldBlock(decision, blockedPackage, systemSafe)) showOverlay(decision)
-                scheduleTick()
-            }
-        }.start()
+        Door.ask(this)
+    }
+
+    private fun cancelDoor(id: Long) {
+        doorMessage = null
+        Door.cancelHere(this, id)
     }
 
     private fun removeOverlay() {
@@ -413,11 +424,11 @@ class TelemetryAccessibilityService : AccessibilityService() {
         val decision = currentDecision()
         val door = budget()?.door
         // The door's wait ran out: fetch the new state once and lift suspensions.
-        if (door != null && door.waiting && door.opensAt?.isAfter(now) == false && reconciledDoor != door.id) {
+        if (door != null && door.waiting && door.id != Door.LOCAL_ID && door.opensAt?.isAfter(now) == false && reconciledDoor != door.id) {
             reconciledDoor = door.id
             val app = applicationContext
             Thread {
-                runCatching { PolicyWatch.check(app) }
+                runCatching { PolicyWatch.check(app, force = true) }
                 main.post {
                     cached = null
                     tick()
@@ -482,21 +493,9 @@ class TelemetryAccessibilityService : AccessibilityService() {
         }
         val switchBack = Button(this).apply { text = "Switch back" }
         keep.setOnClickListener {
-            main.removeCallbacks(noticeTimeout)
-            keep.isEnabled = false
-            switchBack.isEnabled = false
-            Thread {
-                val outcome = runCatching { Grayscale.keepOff(app) }.getOrDefault(Door.Outcome.Unreachable)
-                main.post {
-                    when (outcome) {
-                        is Door.Outcome.Done -> removeNotice()
-                        else -> {
-                            message.text = (if (outcome is Door.Outcome.Refused) outcome.message else "The server can't be reached.") + " Grayscale is back on."
-                            main.postDelayed(::removeNotice, 4_000L)
-                        }
-                    }
-                }
-            }.start()
+            // Kept off at once; the server is told in the background ([Grayscale.keepOff]).
+            removeNotice()
+            runCatching { Grayscale.keepOff(app) }
         }
         switchBack.setOnClickListener {
             Thread { runCatching { Grayscale.switchBack(app) } }.start()

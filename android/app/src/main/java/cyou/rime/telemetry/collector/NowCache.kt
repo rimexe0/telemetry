@@ -25,6 +25,19 @@ object NowCache {
         return body
     }
 
+    /** Whether the cached answer was fetched or confirmed unchanged within [within]. */
+    fun fresh(context: Context, within: java.time.Duration, now: Instant = Instant.now()): Boolean {
+        val at = read(context)?.fetchedAt ?: return false
+        return !at.isAfter(now) && java.time.Duration.between(at, now) < within
+    }
+
+    /** The server said the cached answer is still current (a waited-for request that saw no change). */
+    fun confirm(context: Context) {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (preferences.getString(KEY_JSON, null) == null) return
+        preferences.edit().putString(KEY_FETCHED_AT, Instant.now().toString()).apply()
+    }
+
     /** Keeps an answer that arrived some other way, such as a waited-for change. */
     fun store(context: Context, body: String) {
         adoptRelay(context, body)

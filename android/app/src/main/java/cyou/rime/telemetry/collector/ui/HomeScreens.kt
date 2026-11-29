@@ -159,7 +159,6 @@ fun TodayScreen(
     /** Why the door could not be cancelled, when it could not. */
     doorNotice: String?,
     zone: java.time.ZoneId,
-    doorBusy: Boolean,
     onTick: (Long, Boolean) -> Unit,
     onCancelDoor: (Long) -> Unit,
     /** Under a habit with a rule: "Karantina İskelesi · 420 m away", or "reached 08:12". */
@@ -241,7 +240,7 @@ fun TodayScreen(
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tag("door ${door.first}")
                         PText(" ${door.second}", Modifier.weight(1f), size = 12.5.sp)
-                        if (door.first == "waiting" && doorId != null) TextButton(onClick = { onCancelDoor(doorId) }, enabled = !doorBusy, shape = buttonShape()) { Text("Cancel") }
+                        if (door.first == "waiting" && doorId != null) TextButton(onClick = { onCancelDoor(doorId) }, shape = buttonShape()) { Text("Cancel") }
                     }
                 }
                 Notice(doorNotice, Modifier.padding(top = 4.dp))

@@ -363,7 +363,7 @@ class SettingsQueue(private val file: File, private val now: () -> Instant = Ins
      * reached for stays, and the ones after it wait behind it. Returns what
      * the server said, change by change, for the screens to show.
      */
-    fun flush(send: (SettingsChange) -> SendOutcome): List<Pair<SettingsChange, SendOutcome>> {
+    fun flush(send: (SettingsChange) -> SendOutcome): List<Pair<SettingsChange, SendOutcome>> = synchronized(SENDING) {
         val results = mutableListOf<Pair<SettingsChange, SendOutcome>>()
         while (true) {
             val next = synchronized(this) { read().firstOrNull() } ?: break
@@ -372,7 +372,12 @@ class SettingsQueue(private val file: File, private val now: () -> Instant = Ins
             if (outcome == SendOutcome.Unreachable) break
             synchronized(this) { write(read().filter { it.id != next.id }) }
         }
-        return results
+        results
+    }
+
+    private companion object {
+        /** One send at a time across screens, so a change saved in setup and flushed by Today goes once. */
+        val SENDING = Any()
     }
 
     private fun read(): List<SettingsChange> {

@@ -32,6 +32,9 @@ class TelemetryCollectionService : Service() {
     private var watchJob: Job? = null
     private var screenOn: BroadcastReceiver? = null
     private var wifiWatch: ConnectivityManager.NetworkCallback? = null
+    private var networkWatch: ConnectivityManager.NetworkCallback? = null
+    /** When the waiting request last started or answered; a request older than its own timeout is stuck. */
+    @Volatile private var watchHeardAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -54,6 +57,7 @@ class TelemetryCollectionService : Service() {
             startWatching()
             registerScreenOn()
             registerWifi()
+            registerNetwork()
             collectionJob = scope.launch {
                 while (isActive) {
                     val cycle = CollectionRuntime.runCycle(this@TelemetryCollectionService, backgroundHealth = true)
@@ -73,13 +77,17 @@ class TelemetryCollectionService : Service() {
      */
     private fun startWatching() {
         watchJob?.cancel()
+        watchHeardAt = System.currentTimeMillis()
         watchJob = scope.launch(Dispatchers.IO) {
             var pause = 5_000L
             while (isActive) {
+                watchHeardAt = System.currentTimeMillis()
                 val known = NowCache.fingerprint(this@TelemetryCollectionService)
                 if (known == null) {
+                    // Nothing saved yet: ask plainly, less often while the server can't be reached.
                     runCatching { PolicyWatch.check(this@TelemetryCollectionService) }
                     delay(pause)
+                    if (NowCache.fingerprint(this@TelemetryCollectionService) == null) pause = minOf(pause * 2, 60_000L)
                     continue
                 }
                 when (val body = DeviceApi.waitNow(this@TelemetryCollectionService, known)) {
@@ -87,7 +95,11 @@ class TelemetryCollectionService : Service() {
                         delay(pause)
                         pause = minOf(pause * 2, 60_000L)
                     }
-                    "" -> pause = 5_000L
+                    "" -> {
+                        pause = 5_000L
+                        // Unchanged as of now: nobody needs to fetch it again for a while.
+                        NowCache.confirm(this@TelemetryCollectionService)
+                    }
                     else -> {
                         pause = 5_000L
                         NowCache.store(this@TelemetryCollectionService, body)
@@ -118,7 +130,9 @@ class TelemetryCollectionService : Service() {
                 runCatching { EarnRuntime.apply(this@TelemetryCollectionService) }
                 scope.launch(Dispatchers.IO) {
                     runCatching { PolicyWatch.check(this@TelemetryCollectionService) }
-                    startWatching()
+                    // A waiting request that went quiet while the screen was off is started again;
+                    // a live one is left alone, so screen-ons don't pile up requests.
+                    if (watchJob?.isActive != true || System.currentTimeMillis() - watchHeardAt > WATCH_STUCK_MS) startWatching()
                 }
             }
         }
@@ -146,7 +160,30 @@ class TelemetryCollectionService : Service() {
         }
     }
 
+    /**
+     * A network that comes back (airplane mode off, say) ends the pause after
+     * failed calls, so what waits on the phone goes at once.
+     */
+    private fun registerNetwork() {
+        if (networkWatch != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (!DeviceApi.networkBack()) return
+                scope.launch(Dispatchers.IO) {
+                    runCatching { PolicyWatch.check(this@TelemetryCollectionService) }
+                    startWatching()
+                }
+            }
+        }
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+            networkWatch = callback
+        }
+    }
+
     override fun onDestroy() {
+        networkWatch?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        networkWatch = null
         screenOn?.let { runCatching { unregisterReceiver(it) } }
         screenOn = null
         wifiWatch?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
@@ -176,5 +213,7 @@ class TelemetryCollectionService : Service() {
         const val ACTION_STOP = "cyou.rime.telemetry.collector.STOP_COLLECTION"
         private const val CHANNEL = "telemetry-collection"
         private const val ID = 4102
+        /** Longer than a waiting request's own timeout (75 s). */
+        private const val WATCH_STUCK_MS = 90_000L
     }
 }

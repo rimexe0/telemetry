@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -38,9 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -531,20 +527,5 @@ fun ReadyContent(draft: EarnDraft, data: SetupData, alreadyOn: Boolean) {
         SetupSummary.rules(draft, data::name).forEach { Small(it, Modifier.padding(top = 2.dp)) }
         if (draft.recovery.isNotEmpty()) Small("Calm things: ${draft.recovery.joinToString(", ")}", Modifier.padding(top = 2.dp))
         if (draft.pomodoro) Small("Pomodoro 25 · break 5 · 15 after 4", Modifier.padding(top = 2.dp))
-    }
-}
-
-/** A button that waits while what it sent is on its way: a small spinner in place of its words. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun SendingButton(text: String, sending: Boolean, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
-    if (!sending) {
-        BigButton(text, modifier, filled = filled, enabled = enabled, onClick = onClick)
-        return
-    }
-    Box(modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-        if (isPanel()) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        // Material 3 Expressive's morphing loading shape.
-        else LoadingIndicator(Modifier.size(40.dp))
     }
 }

@@ -57,10 +57,10 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     val notices = mutableStateMapOf<String, String>()
     var busy by mutableStateOf(false)
         private set
-    /** True while waiting changes are being sent. */
-    var sendingNow by mutableStateOf(false)
-        private set
     var setupCode by mutableStateOf<SetupCode?>(null)
+        private set
+    /** The last change the server refused, for a notice outside Settings. */
+    var refusal by mutableStateOf<String?>(null)
         private set
 
     private val loader = AnswerLoader(context, scope)
@@ -72,7 +72,27 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
             val entries = queue.entries()
             withContext(Dispatchers.Main) { waiting = entries }
         }
+        // The saved copies are read before Settings is first opened, so it never shows grey rows for what the phone has.
+        scope.launch(Dispatchers.IO) {
+            val policySaved = saved("policy", SettingsRules::policy)
+            val lockSaved = saved("lock", SettingsRules::lock)
+            val labelsSaved = saved("labels", SettingsRules::labels)
+            val devicesSaved = saved("devices", SettingsRules::devices)
+            val collectionSaved = saved("collection", SettingsRules::collection)
+            withContext(Dispatchers.Main) {
+                if (policy.value == null) policySaved?.let { policy = it }
+                if (lock.value == null) lockSaved?.let { lock = it }
+                if (labels.value == null) labelsSaved?.let { labels = it }
+                if (devices.value == null) devicesSaved?.let { devices = it }
+                if (collection.value == null) collectionSaved?.let { collection = it }
+            }
+        }
     }
+
+    /** What the phone saved for [key], not yet checked with the server. Blocking IO. */
+    private fun <T : Any> saved(key: String, parse: (String) -> T?): Shown<T>? = runCatching {
+        AnswerStore.of(context).read(key)?.let { entry -> parse(entry.json)?.let { Shown<T>(it, entry.at, Refresh.Never) } }
+    }.getOrNull()
 
     fun open(next: SettingsPage?) {
         page = next
@@ -89,7 +109,7 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
         loader.load("collection", force, SettingsRules::collection, { collection = it }, { collection.takeIf { it.value != null || it.at != null } }) {
             OwnerApi.get(context, "/v1/collection/health?limit=100&samples=1")
         }
-        if (waiting.isNotEmpty()) flush()
+        flush()
     }
 
     fun saveBudget(numbers: BudgetNumbers) = change(SettingsChange.BUDGET, numbers.toJson(), SettingsPage.BUDGET.title)
@@ -99,35 +119,35 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     /** The earn settings (the config's `earn`), sent as the budget is: into the config as it is now. */
     fun saveEarn(earn: JSONObject) = change(SettingsChange.EARN, earn, "Distractions")
 
+    /**
+     * Saved on the phone before this returns, so the screen can close at
+     * once; sent now, or by the next screen that can reach the server.
+     */
     private fun change(kind: String, payload: JSONObject, label: String) {
         notices.remove(kind)
-        scope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                queue.add(kind, payload, label)
-                queue.entries()
-            }
-            waiting = entries
-            flush()
-        }
+        queue.add(kind, payload, label)
+        waiting = queue.entries()
+        flush()
     }
 
     /** Sends the waiting changes; one that can't be sent now stays for the next try. */
     fun flush() {
         if (flushing) return
         flushing = true
-        sendingNow = true
         scope.launch {
             val results = withContext(Dispatchers.IO) { runCatching { queue.flush(::send) }.getOrDefault(emptyList()) }
             for ((change, outcome) in results) {
                 when (outcome) {
                     is SendOutcome.Sent -> notices[change.kind] = outcome.notice
-                    is SendOutcome.Refused -> notices[change.kind] = outcome.message
+                    is SendOutcome.Refused -> {
+                        notices[change.kind] = outcome.message
+                        refusal = "${change.label}: ${outcome.message}"
+                    }
                     SendOutcome.Unreachable -> Unit
                 }
             }
             waiting = withContext(Dispatchers.IO) { queue.entries() }
             flushing = false
-            sendingNow = false
             if (results.any { it.second !is SendOutcome.Unreachable }) show(force = true)
         }
     }
