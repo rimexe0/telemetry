@@ -537,7 +537,8 @@ class MainActivity : ComponentActivity() {
      * pairing: debug_setup=WELCOME|CONNECT|…|READY opens that screen of the
      * welcome and setup as it looks, debug_look=panel|you and
      * debug_mode=light|dark|system set the look, debug_place opens a place,
-     * debug_page a Settings page, debug_tasks the tasks.
+     * debug_page a Settings page, debug_tasks the tasks, debug_break the break
+ * screen.
      */
     private fun debugOpen(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
@@ -554,6 +555,11 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra("debug_plan")) {
             "morning" -> startActivity(PlanActivity.today(this))
             "evening" -> startActivity(PlanActivity.evening(this))
+        }
+        // debug_break=N shows the break screen for a made-up break of N seconds, debug_break_from=0..1
+        // of the way through; debug_break_plain=true draws the sky as phones before Android 13 do.
+        if (intent.hasExtra("debug_break")) {
+            BreakScreen.debug(this, intent.getIntExtra("debug_break", 60), intent.getFloatExtra("debug_break_from", 0f), intent.getBooleanExtra("debug_break_plain", false))
         }
         intent.getStringExtra("debug_setup")?.let { screen ->
             startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_DEBUG_SCREEN, screen))

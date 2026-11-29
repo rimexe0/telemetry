@@ -76,13 +76,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import cyou.rime.telemetry.collector.BudgetText
 import cyou.rime.telemetry.collector.EarnQuestion
 import cyou.rime.telemetry.collector.EarnSession
 import cyou.rime.telemetry.collector.EarnState
 import cyou.rime.telemetry.collector.EarnText
-import cyou.rime.telemetry.collector.SkyView
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.PI
@@ -156,7 +154,7 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
     Box(Modifier.fillMaxSize().background(Ink)) {
         if (session.resting) {
             // The break's sky, as the break screen shows it over everything.
-            AndroidView({ SkyView(it) }, Modifier.fillMaxSize(), update = { it.span(session.workEnd, session.breakEnd) })
+            BreakSky(session.workEnd, session.breakEnd, Modifier.fillMaxSize())
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 val start = session.startedAt ?: now

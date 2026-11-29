@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,14 +65,25 @@ fun LevelBar(task: EarnTask, modifier: Modifier = Modifier, height: Float = 10f)
     val share = EarnText.levelShare(task)
     val color = if (task.done) panelColors().done else MaterialTheme.colorScheme.primary
     Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Level ${task.level} of 3" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val panel = isPanel()
+        val line = with(LocalDensity.current) { (height * 0.45f).dp.toPx() }
         for (index in 0 until 3) {
             val fill = ((share * 3) - index).coerceIn(0f, 1f)
-            LinearProgressIndicator(
+            // Material 3 Expressive: the third on its way waves; reached and empty thirds lie flat.
+            if (!panel) LinearWavyProgressIndicator(
                 progress = { fill },
                 modifier = Modifier.weight(1f).height(height.dp),
                 color = color,
                 trackColor = panelColors().soft,
-                strokeCap = if (isPanel()) StrokeCap.Butt else StrokeCap.Round,
+                stroke = Stroke(line, cap = StrokeCap.Round),
+                trackStroke = Stroke(line, cap = StrokeCap.Round),
+                stopSize = 0.dp,
+            ) else LinearProgressIndicator(
+                progress = { fill },
+                modifier = Modifier.weight(1f).height(height.dp),
+                color = color,
+                trackColor = panelColors().soft,
+                strokeCap = StrokeCap.Butt,
                 gapSize = 0.dp,
                 drawStopIndicator = {},
             )

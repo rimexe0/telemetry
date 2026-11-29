@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -58,6 +59,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -66,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -198,8 +203,14 @@ fun TinyAction(text: String, onClick: () -> Unit) {
 /** A word that acts; [bold] makes it the filled button of its place. */
 @Composable
 fun ActWord(text: String, enabled: Boolean = true, bold: Boolean = false, onClick: () -> Unit) {
-    if (bold) Button(onClick = onClick, enabled = enabled, shape = buttonShape(), modifier = Modifier.padding(vertical = 4.dp)) { Text(text) }
-    else TextButton(onClick = onClick, enabled = enabled, shape = buttonShape()) { Text(text) }
+    val panel = isPanel()
+    when {
+        bold && panel -> Button(onClick = onClick, enabled = enabled, shape = buttonShape(), modifier = Modifier.padding(vertical = 4.dp)) { Text(text) }
+        // Material 3 Expressive: the corners change shape while pressed.
+        bold -> Button(onClick, ButtonDefaults.shapes(), Modifier.padding(vertical = 4.dp), enabled = enabled) { Text(text) }
+        panel -> TextButton(onClick = onClick, enabled = enabled, shape = buttonShape()) { Text(text) }
+        else -> TextButton(onClick, ButtonDefaults.shapes(), enabled = enabled) { Text(text) }
+    }
 }
 
 /** The corners of a button: square with the panel's look, the component's own otherwise. */
@@ -210,9 +221,15 @@ fun buttonShape(): Shape = if (isPanel()) RoundedCornerShape(0.dp) else ButtonDe
 @Composable
 fun BigButton(text: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     val sized = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = text }
+    if (!isPanel()) {
+        // Material 3 Expressive: the corners change shape while pressed.
+        if (filled) Button(onClick, ButtonDefaults.shapes(), sized, enabled = enabled) { Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)) }
+        else OutlinedButton(onClick, ButtonDefaults.shapes(), sized, enabled = enabled) { Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)) }
+        return
+    }
     if (filled) Button(onClick, sized, enabled = enabled, shape = buttonShape()) { Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)) }
     else OutlinedButton(onClick, sized, enabled = enabled, shape = buttonShape(),
-        border = if (isPanel()) BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) else ButtonDefaults.outlinedButtonBorder(enabled)) {
+        border = BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)) {
         Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
     }
 }
@@ -232,10 +249,43 @@ fun segmentColors(): SegmentedButtonColors = if (isPanel()) {
     )
 } else SegmentedButtonDefaults.colors()
 
+/** The shapes of one button of [count] in a connected button group (Material 3 Expressive). */
+@Composable
+private fun connectedShapes(index: Int, count: Int): ToggleButtonShapes = when {
+    count == 1 -> ToggleButtonDefaults.shapesFor(ButtonDefaults.MinHeight)
+    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+    index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+}
+
+/** With Material You: a connected button group of toggle buttons, the chosen ones filled and fully round. */
+@Composable
+private fun <T> ConnectedToggles(items: List<T>, on: (T) -> Boolean, label: (T) -> String, minHeight: Dp, fontSize: Float, role: Role, modifier: Modifier, onToggle: (T) -> Unit) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        items.forEachIndexed { index, item ->
+            ToggleButton(
+                checked = on(item),
+                onCheckedChange = { onToggle(item) },
+                modifier = Modifier.weight(1f).heightIn(min = minHeight).semantics { this.role = role },
+                shapes = connectedShapes(index, items.size),
+                // The unchosen ones a step darker than the card they sit on.
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Text(label(item), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge.copy(fontSize = fontSize.sp))
+            }
+        }
+    }
+}
+
 /** One choice of a few, as segmented buttons. */
 @Composable
 fun <T> Segments(items: List<T>, current: T, label: (T) -> String, small: Boolean = false, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
     val panel = isPanel()
+    if (!panel) {
+        ConnectedToggles(items, { it == current }, label, if (small) 36.dp else 44.dp, if (small) 11.5f else 12.5f, Role.RadioButton, modifier) { onSelect(it) }
+        return
+    }
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
         items.forEachIndexed { index, item ->
             SegmentedButton(
@@ -254,6 +304,13 @@ fun <T> Segments(items: List<T>, current: T, label: (T) -> String, small: Boolea
 /** Several choices of a few, as segmented buttons; the last one on can't be switched off when [keepOne]. */
 @Composable
 fun <T> MultiSegments(items: List<T>, on: Set<T>, label: (T) -> String, keepOne: Boolean = true, modifier: Modifier = Modifier, onChange: (Set<T>) -> Unit) {
+    if (!isPanel()) {
+        ConnectedToggles(items, { it in on }, label, 36.dp, 11.5f, Role.Checkbox, modifier) { item ->
+            val next = if (item in on) on - item else on + item
+            if (!keepOne || next.isNotEmpty()) onChange(next)
+        }
+        return
+    }
     MultiChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
         items.forEachIndexed { index, item ->
             val active = item in on
