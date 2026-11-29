@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds Telemetry Desktop.app, signs it with the local signing identity and
+# Builds Telemetry Desktop.app (the menu bar app with the collector as its
+# helper, see mac/build-app.sh), signs it with the local signing identity and
 # restarts the launchd job. macOS grants Accessibility to the app bundle; the
 # stable signature keeps that permission across updates.
 set -euo pipefail
@@ -12,13 +13,9 @@ app="$HOME/Applications/Telemetry Desktop.app"
 label="com.rime.telemetry.desktop"
 
 cd "$repo"
-staging="$(mktemp -d)/Telemetry Desktop.app"
-mkdir -p "$staging/Contents/MacOS"
-cp deploy/macos/TelemetryDesktop/Info.plist "$staging/Contents/Info.plist"
-go build -trimpath -o "$staging/Contents/MacOS/telemetry-desktop" ./cmd/telemetry-desktop
 security unlock-keychain -p "$(cat "$signing/keychain-password")" "$keychain"
-identity=$(security find-identity -p codesigning "$keychain" | awk '/Telemetry Desktop Signing/ {print $2; exit}')
-codesign -f --keychain "$keychain" -s "$identity" "$staging"
+# The menu bar app with the collector inside it as its helper.
+staging="$(mac/build-app.sh "$(mktemp -d)" "local-$(git rev-parse --short HEAD)" "$keychain" | tail -1)"
 mkdir -p "$HOME/Applications"
 rm -rf "$app"
 mv "$staging" "$app"

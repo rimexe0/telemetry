@@ -47,7 +47,7 @@ jobs:
           # The Mac launchd scripts are zsh and have tests.
           sudo apt-get install -y -q zsh
           for script in deploy/install.sh deploy/install-server.sh deploy/linux/install-linux.sh deploy/linux/telemetry-update.sh; do bash -n "$script"; done
-          for script in deploy/macos/install-mac.sh deploy/macos/install-phone.sh deploy/macos/install-watchdog.sh; do zsh -n "$script"; done
+          for script in deploy/macos/install-mac.sh deploy/macos/install-phone.sh deploy/macos/install-watchdog.sh deploy/macos/install-desktop.sh mac/build-app.sh; do zsh -n "$script"; done
           go vet ./...
           go test ./...
       - name: Test the browser extension
@@ -163,18 +163,17 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           echo "KEYCHAIN=$keychain" >> "$GITHUB_ENV"
       - name: Test
-        run: go test ./internal/desktop/... ./internal/collector/... ./cmd/telemetry-desktop/...
+        run: |
+          go test ./internal/desktop/... ./internal/collector/... ./internal/awserver/... ./cmd/telemetry-desktop/...
+          swift test --package-path mac --disable-sandbox
       - name: Build the apps
         run: |
           mkdir dist
           work="$RUNNER_TEMP/apps"
-          desktop="$work/Telemetry Desktop.app"
-          mkdir -p "$desktop/Contents/MacOS"
-          cp deploy/macos/TelemetryDesktop/Info.plist "$desktop/Contents/Info.plist"
-          go build -trimpath -ldflags "-X main.collectorVersion=telemetry-desktop/$TAG" -o "$desktop/Contents/MacOS/telemetry-desktop" ./cmd/telemetry-desktop
-          identity=$(security find-identity -p codesigning "$KEYCHAIN" | awk '/Telemetry Desktop Signing/ {print $2; exit}')
-          codesign -f --keychain "$KEYCHAIN" -s "$identity" "$desktop"
+          # The menu bar app with the collector inside it as its helper.
+          desktop="$(mac/build-app.sh "$work" "$TAG" "$KEYCHAIN" | tail -1)"
           codesign -dr - "$desktop"
+          codesign --verify --strict --deep "$desktop"
 
           panel="$work/Telemetry.app"
           mkdir -p "$panel/Contents/MacOS" "$panel/Contents/Resources"

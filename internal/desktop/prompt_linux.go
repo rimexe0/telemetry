@@ -158,3 +158,9 @@ func PromptShowing() bool {
 	defer promptMu.Unlock()
 	return promptShowing
 }
+
+// PendingPrompt is for a menu bar app, which only macOS has.
+func PendingPrompt() *PendingNotice { return nil }
+
+// AnswerPrompt is for a menu bar app, which only macOS has.
+func AnswerPrompt(id int64, choice int) bool { return false }
