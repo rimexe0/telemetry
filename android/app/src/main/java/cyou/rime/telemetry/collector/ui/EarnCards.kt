@@ -13,6 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,39 +54,26 @@ class EarnHandlers(
     val review: () -> Unit,
 )
 
-/** A big square button, filled when it is the one thing to do. */
-@Composable
-fun BigButton(text: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = panelColors()
-    val back = if (!enabled) colors.soft else if (filled) colors.fg else colors.panel
-    val front = if (!enabled) colors.muted else if (filled) colors.bg else colors.fg
-    Box(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).background(back).border(1.dp, if (enabled) colors.fg else colors.line)
-            .semantics { contentDescription = text }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        PText(text, color = front, size = 15.sp, weight = FontWeight.Bold)
-    }
-}
-
 /**
  * A task's three levels as three thirds, each filled once reached and the
  * current one filled as far as the way to it goes. It shows levels, not time.
  */
 @Composable
 fun LevelBar(task: EarnTask, modifier: Modifier = Modifier, height: Float = 10f) {
-    val colors = panelColors()
     val share = EarnText.levelShare(task)
-    Canvas(modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = "Level ${task.level} of 3" }) {
-        val gap = 4.dp.toPx()
-        val width = (size.width - gap * 2) / 3
+    val color = if (task.done) panelColors().done else MaterialTheme.colorScheme.primary
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Level ${task.level} of 3" }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (index in 0 until 3) {
-            val left = index * (width + gap)
             val fill = ((share * 3) - index).coerceIn(0f, 1f)
-            drawRect(colors.soft, Offset(left, 0f), Size(width, size.height))
-            if (fill > 0f) drawRect(if (task.done) colors.done else colors.fg, Offset(left, 0f), Size(width * fill, size.height))
-            drawRect(colors.line, Offset(left, 0f), Size(width, size.height), style = Stroke(1.dp.toPx()))
+            LinearProgressIndicator(
+                progress = { fill },
+                modifier = Modifier.weight(1f).height(height.dp),
+                color = color,
+                trackColor = panelColors().soft,
+                strokeCap = if (isPanel()) StrokeCap.Butt else StrokeCap.Round,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
         }
     }
 }
@@ -84,7 +81,6 @@ fun LevelBar(task: EarnTask, modifier: Modifier = Modifier, height: Float = 10f)
 /** The running session as one line over Today: tap to open it. */
 @Composable
 fun SessionStrip(earn: EarnState, session: EarnSession, now: Instant, onOpen: () -> Unit) {
-    val colors = panelColors()
     val task = EarnText.taskTitle(earn, session.taskId)
     val (label, end) = when {
         session.resting -> "BREAK" to session.breakEnd
@@ -92,17 +88,20 @@ fun SessionStrip(earn: EarnState, session: EarnSession, now: Instant, onOpen: ()
         session.working -> (if (session.half) "HALF POMODORO" else "POMODORO") to session.workEnd
         else -> (if (session.kind == "free") "FREE TIME" else "OPEN") to session.workEnd
     }
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(colors.fg).tapRow("$label $task, open") { onOpen() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val scheme = MaterialTheme.colorScheme
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).semantics { contentDescription = "$label $task, open" },
+        colors = CardDefaults.cardColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
     ) {
-        Column(Modifier.weight(1f)) {
-            PText(label, color = colors.bg, size = 11.5.sp, weight = FontWeight.Bold)
-            if (task.isNotBlank() && !session.resting) PText(task, color = colors.bg, size = 15.sp)
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium)
+                if (task.isNotBlank() && !session.resting) PText(task, color = scheme.onPrimary, size = 15.sp)
+            }
+            if (!session.resting) PText(EarnText.clock(end, now), color = scheme.onPrimary, size = 20.sp, weight = FontWeight.Bold)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
-        if (!session.resting) PText(EarnText.clock(end, now), color = colors.bg, size = 20.sp, weight = FontWeight.Bold)
-        PText("  ›", color = colors.bg, size = 18.sp)
     }
 }
 
@@ -117,9 +116,9 @@ fun TasksCard(earn: EarnState, now: Instant, handlers: EarnHandlers, waiting: Bo
         }
     }) {
         if (!earn.confirmed) {
-            Row(Modifier.tapRow("Today's plan is a suggestion. Confirm") { handlers.plan() }.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Small("Today's plan is a suggestion · ", Modifier.weight(1f, fill = false))
-                PText("Confirm ›", size = 12.5.sp, weight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Small("Today's plan is a suggestion", Modifier.weight(1f))
+                TextButton(onClick = handlers.plan, shape = buttonShape()) { Text("Confirm") }
             }
         }
         if (earn.dead) Small("Dead day: tasks at their minimum.", Modifier.padding(top = 4.dp))
@@ -127,16 +126,12 @@ fun TasksCard(earn: EarnState, now: Instant, handlers: EarnHandlers, waiting: Bo
         if (earn.tasks.isEmpty()) {
             if (waiting) PlaceholderLines(2) else {
                 Small("No tasks in today's plan.", Modifier.padding(top = 6.dp))
-                Row(Modifier.tapRow("Plan today") { handlers.plan() }) { PText("Plan today ›", Modifier.padding(top = 10.dp), size = 15.sp) }
+                TextButton(onClick = handlers.plan, shape = buttonShape()) { Text("Plan today") }
             }
         }
         earn.tasks.forEachIndexed { index, task ->
             val last = index == earn.tasks.lastIndex
-            Column(
-                Modifier.fillMaxWidth().drawBehind {
-                    if (!last) drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                }.padding(top = 10.dp, bottom = if (last) 2.dp else 12.dp),
-            ) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = if (last) 2.dp else 12.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     PText(task.title, Modifier.weight(1f), color = if (task.done) colors.muted else colors.fg, size = 16.sp, weight = FontWeight.Bold)
                     if (task.goal.isNotBlank()) Small(task.goal)
@@ -152,6 +147,7 @@ fun TasksCard(earn: EarnState, now: Instant, handlers: EarnHandlers, waiting: Bo
                     else -> BigButton("Start") { handlers.start(task.id) }
                 }
             }
+            if (!last) RowRule()
         }
     }
 }
@@ -188,7 +184,7 @@ fun DistractionsCard(earn: EarnState, now: Instant, handlers: EarnHandlers) {
             Small("Each calm thing opens a short grayscale window.", Modifier.padding(top = 10.dp))
             earn.recovery.forEach { item ->
                 Row(
-                    Modifier.tapRow("${item.item}, ${if (item.done) "done" else "not done"}", enabled = !item.done) { handlers.recovery(item.item) },
+                    Modifier.tapRow("${item.item}, ${if (item.done) "done" else "not done"}", enabled = !item.done, role = Role.Checkbox) { handlers.recovery(item.item) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -207,8 +203,6 @@ fun EarnToday(earn: EarnState, now: Instant, handlers: EarnHandlers, eveningRevi
     TasksCard(earn, now, handlers, waiting)
     DistractionsCard(earn, now, handlers)
     if (eveningReview) {
-        Row(Modifier.tapRow("Review the day and plan tomorrow") { handlers.review() }.padding(bottom = 12.dp)) {
-            PText("Review the day · plan tomorrow ›", size = 15.sp)
-        }
+        BigButton("Review the day · plan tomorrow", Modifier.padding(bottom = 12.dp), filled = false, onClick = handlers.review)
     }
 }

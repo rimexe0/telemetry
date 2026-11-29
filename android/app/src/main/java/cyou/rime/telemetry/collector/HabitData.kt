@@ -20,6 +20,11 @@ data class HabitDef(
     val archived: Boolean,
     /** Ticks the habit by itself; null when it has none. */
     val rule: HabitRule? = null,
+    /** The habit's group ("Morning routine"); empty when it has none. */
+    val group: String = "",
+    /** The goal it belongs to and the task it feeds; null when none. */
+    val goalId: Long? = null,
+    val taskId: Long? = null,
 )
 
 /** /v1/device/habits: every habit, and the owner's reasons. */
@@ -72,6 +77,9 @@ object HabitJson {
                 weekdays = if (weekdays == null) emptySet() else (0 until weekdays.length()).map { weekdays.optInt(it, -1) % 7 }.filter { it in 0..6 }.toSet(),
                 archived = item.optBoolean("archived") || (item.has("archived_at") && !item.isNull("archived_at") && item.optString("archived_at").isNotBlank()),
                 rule = HabitRule.of(item),
+                group = item.optString("group").trim(),
+                goalId = item.optLong("goal_id", 0L).takeIf { it > 0 && !item.isNull("goal_id") },
+                taskId = item.optLong("task_id", 0L).takeIf { it > 0 && !item.isNull("task_id") },
             )
         }
         HabitList(habits, strings(root.optJSONArray("reasons")))

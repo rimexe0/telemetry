@@ -23,6 +23,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -77,6 +78,7 @@ class HabitWidget : GlanceAppWidget() {
         provideContent {
             // Drawn again whenever the saved data changes (HabitWidgets.changed).
             HabitWidgets.version.collectAsState().value
+            Colors.use(LocalContext.current)
             Content(HabitWidgets.read(LocalContext.current))
         }
     }
@@ -86,9 +88,10 @@ class HabitWidget : GlanceAppWidget() {
         val context = LocalContext.current
         val wide = LocalSize.current.width >= 220.dp
         val openToday = actionStartActivity(HabitWidgets.openToday(context))
-        // A thin border in the panel's line colour, square.
-        Box(GlanceModifier.fillMaxSize().background(Colors.line).padding(1.dp)) {
-            Column(GlanceModifier.fillMaxSize().background(Colors.bg).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // A thin border in the panel's line colour, square; Material You's rounded corners.
+        val corners = if (Colors.mono) GlanceModifier else GlanceModifier.cornerRadius(16.dp)
+        Box(GlanceModifier.fillMaxSize().then(corners).background(Colors.line).padding(1.dp)) {
+            Column(GlanceModifier.fillMaxSize().then(if (Colors.mono) GlanceModifier else GlanceModifier.cornerRadius(15.dp)).background(Colors.bg).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Column(GlanceModifier.fillMaxWidth().clickable(openToday).padding(bottom = 4.dp)) {
                     Text(state.header, style = text(Colors.fg, 13, bold = true), maxLines = 2)
                     state.saved?.let { Text(it, style = text(Colors.muted, 11), maxLines = 1) }
@@ -186,18 +189,43 @@ class HabitWidget : GlanceAppWidget() {
     private fun tick(habitId: Long): Action = actionRunCallback<TickHabit>(actionParametersOf(TickHabit.HABIT to habitId))
 
     private fun text(color: ColorProvider, size: Int, bold: Boolean = false) =
-        TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontFamily = FontFamily.Monospace)
+        TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, fontFamily = if (Colors.mono) FontFamily.Monospace else FontFamily.SansSerif)
 
-    /** The panel's colours, light or dark as the phone is set. */
+    /**
+     * The colours in the look chosen in Settings → Look: the panel's, or the
+     * system's Material You colours; light, dark or as the phone is set.
+     */
     private object Colors {
-        private fun pick(light: Color, dark: Color) = ColorProvider(day = light, night = dark)
-        val bg = pick(PanelLight.bg, PanelDark.bg)
-        val panel = pick(PanelLight.panel, PanelDark.panel)
-        val fg = pick(PanelLight.fg, PanelDark.fg)
-        val muted = pick(PanelLight.muted, PanelDark.muted)
-        val line = pick(PanelLight.line, PanelDark.line)
-        val soft = pick(PanelLight.soft, PanelDark.soft)
-        val doneCell = pick(blend(PanelLight.done, PanelLight.bg, .45f), blend(PanelDark.done, PanelDark.bg, .45f))
+        lateinit var bg: ColorProvider
+        lateinit var panel: ColorProvider
+        lateinit var fg: ColorProvider
+        lateinit var muted: ColorProvider
+        lateinit var line: ColorProvider
+        lateinit var soft: ColorProvider
+        lateinit var doneCell: ColorProvider
+        var mono = true
+
+        fun use(context: Context) {
+            val look = cyou.rime.telemetry.collector.ui.LookStore.read(context)
+            val (light, dark) = if (look.style == cyou.rime.telemetry.collector.ui.LookStyle.YOU && android.os.Build.VERSION.SDK_INT >= 31) {
+                fun tokens(scheme: androidx.compose.material3.ColorScheme, done: Color) =
+                    cyou.rime.telemetry.collector.ui.PanelColors(scheme.background, scheme.surface, scheme.onSurface, scheme.onSurfaceVariant, scheme.outlineVariant, scheme.surfaceContainerHighest, done)
+                tokens(androidx.compose.material3.dynamicLightColorScheme(context), PanelLight.done) to tokens(androidx.compose.material3.dynamicDarkColorScheme(context), Color(0xFF3DA56C))
+            } else PanelLight to PanelDark
+            fun pick(token: (cyou.rime.telemetry.collector.ui.PanelColors) -> Color) = when (look.mode) {
+                cyou.rime.telemetry.collector.ui.LookMode.LIGHT -> ColorProvider(token(light))
+                cyou.rime.telemetry.collector.ui.LookMode.DARK -> ColorProvider(token(dark))
+                cyou.rime.telemetry.collector.ui.LookMode.SYSTEM -> ColorProvider(day = token(light), night = token(dark))
+            }
+            bg = pick { it.bg }
+            panel = pick { it.panel }
+            fg = pick { it.fg }
+            muted = pick { it.muted }
+            line = pick { it.line }
+            soft = pick { it.soft }
+            doneCell = pick { blend(it.done, it.bg, .45f) }
+            mono = look.style == cyou.rime.telemetry.collector.ui.LookStyle.PANEL
+        }
 
         /** [top] laid over [under] at [amount], as one opaque colour. */
         private fun blend(top: Color, under: Color, amount: Float) = Color(

@@ -9,11 +9,13 @@ installs it.
 - `TelemetryCore`: the answer's shapes and the rules followed offline
   (phases, progress wording, which question shows when). `swift test --package-path mac --disable-sandbox`.
 - `TelemetryDesktop`: menu bar panel, plan and review windows, wind-down
-  panel, break screen, start effect, Focus Shortcuts, morning Dock bounce.
+  panel, break screen, start effect, Focus Shortcuts, morning Dock bounce,
+  first-run welcome (opens once; "What Telemetry does" in the panel opens it
+  again; its permission ticks are checked only while it is open).
 
 Looking at it without a server:
 
-- `telemetry-desktop --demo <work|winddown|break|plan|idle|free|dead|gate|offline> [--show panel,plan,review] [--quit-after 30]`
+- `telemetry-desktop --demo <work|winddown|break|plan|idle|free|dead|gate|offline> [--show panel,plan,review,welcome] [--quit-after 30]`
   runs the app on made-up data (never the owner's). Demo mode never runs the
   Focus Shortcuts or holds the keyboard in a break.
 - `telemetry-desktop --render <dir>` draws every scenario to PNG files

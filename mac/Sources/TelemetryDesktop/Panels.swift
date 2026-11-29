@@ -215,10 +215,35 @@ final class Windows: NSObject, NSWindowDelegate {
     private var plan: NSWindow?
     private var review: NSWindow?
     private var panel: NSWindow?
+    private var welcome: NSWindow?
+    private var welcomeChecked = false
 
     init(model: AppModel) { self.model = model }
 
-    var anyOpen: Bool { [plan, review, panel].contains { $0?.isVisible == true } }
+    var anyOpen: Bool { [plan, review, panel, welcome].contains { $0?.isVisible == true } }
+
+    /// What Telemetry does: the first-run pages and the Mac's permissions.
+    func showWelcome() {
+        let watch = PermissionWatch(focus: model.focus)
+        welcome = present(welcome, title: "Welcome", size: WelcomeView.size) {
+            AnyView(WelcomeView(watch: watch, demo: model.demo != nil) { [weak self] in self?.welcome?.close() })
+        }
+    }
+
+    /// Opens the welcome by itself once, on the first launch; remembered on
+    /// this Mac. Demo mode never opens or remembers it by itself.
+    func welcomeOnFirstLaunch() {
+        guard !welcomeChecked else { return }
+        let seen = UserDefaults.standard.bool(forKey: WelcomeRule.seenKey)
+        if seen || model.demo != nil {
+            welcomeChecked = true
+            return
+        }
+        guard WelcomeRule.opensByItself(seen: seen, demo: false, polled: model.polled, phase: model.moment.phase) else { return }
+        welcomeChecked = true
+        UserDefaults.standard.set(true, forKey: WelcomeRule.seenKey)
+        showWelcome()
+    }
 
     func showPlan(day: String) {
         plan = present(plan, title: "Today's plan", size: NSSize(width: 440, height: 480)) {

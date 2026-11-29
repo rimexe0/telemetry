@@ -8,43 +8,53 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import cyou.rime.telemetry.collector.ui.ActivityScreen
+import cyou.rime.telemetry.collector.ui.BigButton
 import cyou.rime.telemetry.collector.ui.HabitEditing
-import cyou.rime.telemetry.collector.ui.SettingsScreen
 import cyou.rime.telemetry.collector.ui.HabitsScreen
-import cyou.rime.telemetry.collector.ui.RulePicker
-import cyou.rime.telemetry.collector.ui.PText
+import cyou.rime.telemetry.collector.ui.LocalNotices
+import cyou.rime.telemetry.collector.ui.LookMode
+import cyou.rime.telemetry.collector.ui.LookStore
+import cyou.rime.telemetry.collector.ui.LookStyle
 import cyou.rime.telemetry.collector.ui.Place
 import cyou.rime.telemetry.collector.ui.PlaceBar
+import cyou.rime.telemetry.collector.ui.RulePicker
+import cyou.rime.telemetry.collector.ui.SettingsScreen
 import cyou.rime.telemetry.collector.ui.Small
 import cyou.rime.telemetry.collector.ui.TelemetryTheme
 import cyou.rime.telemetry.collector.ui.TodayScreen
-import cyou.rime.telemetry.collector.ui.panelColors
-import cyou.rime.telemetry.collector.ui.tapRow
+import cyou.rime.telemetry.collector.ui.buttonShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,6 +90,11 @@ class MainActivity : ComponentActivity() {
         /** Opens the tasks and goals (from the plan screen). */
         const val OPEN_TASKS = "cyou.rime.telemetry.collector.OPEN_TASKS"
     }
+
+    /** Short notices, said once at the bottom. */
+    private val notices = SnackbarHostState()
+    /** Goals, tasks and habits as Settings links them. */
+    private lateinit var setupData: SetupData
 
     /** Activity's answers, kept for the life of the screen so a tab switch never reloads them. */
     private lateinit var activity: ActivityData
@@ -129,6 +144,7 @@ class MainActivity : ComponentActivity() {
         activity = ActivityData(applicationContext, lifecycleScope)
         activity.prune()
         settings = SettingsData(applicationContext, lifecycleScope)
+        setupData = SetupData(applicationContext, lifecycleScope)
         // What the panel's web view kept on the phone is no longer used.
         if (savedInstanceState == null) lifecycleScope.launch(Dispatchers.IO) {
             runCatching { java.io.File(cacheDir, "panel-files").deleteRecursively() }
@@ -143,8 +159,9 @@ class MainActivity : ComponentActivity() {
         reload()
         setContent { TelemetryTheme { App() } }
         CollectionStarter.ensureRunning(this)
-        if (savedInstanceState == null && SetupActivity.needsSetup(this)) openSetup(null)
+        if (savedInstanceState == null && (SetupActivity.firstRun(this) || SetupActivity.needsSetup(this))) openSetup(null)
         if (savedInstanceState == null) route(intent)
+        if (savedInstanceState == null) debugOpen(intent)
 
         // A tick from the home-screen widget shows here at once.
         lifecycleScope.launch {
@@ -171,6 +188,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == HabitWidgets.OPEN_TODAY) place = Place.TODAY
         route(intent)
         if (SetupActivity.needsSetup(this)) openSetup(null)
+        debugOpen(intent)
     }
 
     private fun route(intent: Intent?) {
@@ -234,6 +252,7 @@ class MainActivity : ComponentActivity() {
         if (place == Place.ACTIVITY) activity.show()
         // Settings' values stay fresh, and a change made offline goes once the server can be reached.
         if (place == Place.SETTINGS || settings.waiting.isNotEmpty()) settings.show()
+        if (place == Place.SETTINGS) setupData.reload()
     }
 
     /**
@@ -348,6 +367,7 @@ class MainActivity : ComponentActivity() {
         if (next == Place.SETTINGS) {
             // Tapping Settings again goes back to its list.
             if (again && settings.page != null) settings.open(null) else settings.show()
+            setupData.refresh()
         }
     }
 
@@ -380,7 +400,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun App() {
-        val colors = panelColors()
         val zone = ZoneId.systemDefault()
         var now by remember { mutableStateOf(Instant.now()) }
         val today = remember(saved, now) { HomeState.today(saved, now, zone) }
@@ -400,94 +419,144 @@ class MainActivity : ComponentActivity() {
             cyou.rime.telemetry.collector.ui.SessionScreen(earnState, session, earnState.question, now, sessionHandlers)
             return
         }
-        if (tasksOpen) {
-            Box(Modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
-                BackHandler { tasksOpen = false }
-                cyou.rime.telemetry.collector.ui.TasksScreen(goals, taskDefs, earnNotice, taskEditing) { tasksOpen = false }
-            }
-            return
-        }
-        // Back from a Settings page goes to its list (SettingsScreen); from a place, to Today.
-        BackHandler(enabled = place != Place.TODAY) { place = Place.TODAY }
-        Column(Modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            if (!paired) {
-                NotPaired()
-                return@Column
-            }
-            attention?.let { step ->
-                // One line, only while setup needs something; it opens that step.
-                Row(Modifier.tapRow("Setup needs attention. Fix") { openSetup(step) }.background(colors.soft).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    PText("Setup needs attention · ", size = 14.sp)
-                    PText("Fix", size = 14.sp, weight = FontWeight.Bold)
+        // Short notices go to the snackbar, said once; lasting states stay on their cards.
+        CompositionLocalProvider(LocalNotices provides notices) {
+            Scaffold(
+                topBar = {
+                    attention?.takeIf { paired && !tasksOpen }?.let { step ->
+                        // One line, only while setup needs something; it opens that step.
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+                            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 16.dp, end = 4.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Setup needs attention", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { openSetup(step) }, shape = buttonShape()) { Text("Fix") }
+                            }
+                        }
+                    }
+                },
+                bottomBar = { if (paired && !tasksOpen) PlaceBar(place) { select(it) } },
+                snackbarHost = { SnackbarHost(notices) },
+                containerColor = MaterialTheme.colorScheme.background,
+            ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    if (!paired) {
+                        NotPaired()
+                        return@Box
+                    }
+                    if (tasksOpen) {
+                        BackHandler { tasksOpen = false }
+                        cyou.rime.telemetry.collector.ui.TasksScreen(goals, taskDefs, earnNotice, taskEditing) { tasksOpen = false }
+                        return@Box
+                    }
+                    Places(today, earnState, now, zone)
                 }
             }
-            val stale = if (reachable == false) TodayText.saved(savedAt, now, zone) else null
-            // Until the first try is over, what is not saved yet is waited for, not unknown.
-            val waiting = reachable == null
-            // Each place keeps its scroll and its open parts while another is shown.
-            val kept = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                kept.SaveableStateProvider(place.name) { when (place) {
-                    Place.TODAY -> TodayScreen(
-                        state = today,
-                        dateLabel = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK).format(now.atZone(zone)),
-                        stale = stale,
-                        notice = notice,
-                        doorNotice = doorNotice,
-                        zone = zone,
-                        doorBusy = doorBusy,
-                        onTick = { id, done -> if (today.ticksOpen) tick(id, today.day, done) },
-                        onCancelDoor = ::cancelDoor,
-                        ruleLines = remember(today, now) { ruleLines(today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
-                        waiting = waiting,
-                        earn = earnState,
-                        earnHandlers = earnHandlers,
-                        earnNotice = earnNotice,
-                        eveningReview = now.atZone(zone).hour >= 18 || now.atZone(zone).hour < 4,
-                        now = now,
-                    )
-                    Place.HABITS -> {
-                        val habitsState = remember(saved, now) { HomeState.habits(saved, now, zone) }
-                        val picking = pickingRule?.let { id -> habitsState.habits?.firstOrNull { it.id == id } }
-                        if (picking != null) {
-                            RulePicker(picking.name, picking.rule, remember(picking.id) { HabitRuleWatch.latest(this@MainActivity) },
-                                onSave = { rule ->
-                                    pickingRule = null
-                                    edit { it.change(picking.id, rule = rule) }
-                                },
-                                onCancel = { pickingRule = null })
-                        } else HabitsScreen(
-                            state = habitsState,
-                            stale = stale,
-                            notice = editNotice,
-                            editing = habitEditing,
-                            editMode = habitsEditMode,
-                            onEditMode = { habitsEditMode = it },
-                            waiting = waiting,
-                            ruleLines = remember(habitsState, today, now) { habitRuleLines(habitsState.habits, today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
-                        )
-                    }
-                    Place.ACTIVITY -> ActivityScreen(activity, now, zone)
-                    Place.SETTINGS -> SettingsScreen(settings, now, zone) { section -> startActivity(SettingsActivity.intent(this@MainActivity, section)) }
-                } }
-            }
-            PlaceBar(place) { select(it) }
         }
     }
 
     @Composable
+    private fun Places(today: TodayState, earnState: EarnState?, now: Instant, zone: ZoneId) {
+        // Back from a Settings page goes to its list (SettingsScreen); from a place, to Today.
+        BackHandler(enabled = place != Place.TODAY) { place = Place.TODAY }
+        val stale = if (reachable == false) TodayText.saved(savedAt, now, zone) else null
+        // Until the first try is over, what is not saved yet is waited for, not unknown.
+        val waiting = reachable == null
+        // Each place keeps its scroll and its open parts while another is shown.
+        val kept = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+        kept.SaveableStateProvider(place.name) { when (place) {
+            Place.TODAY -> TodayScreen(
+                state = today,
+                dateLabel = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK).format(now.atZone(zone)),
+                stale = stale,
+                notice = notice,
+                doorNotice = doorNotice,
+                zone = zone,
+                doorBusy = doorBusy,
+                onTick = { id, done -> if (today.ticksOpen) tick(id, today.day, done) },
+                onCancelDoor = ::cancelDoor,
+                ruleLines = remember(today, now) { ruleLines(today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
+                waiting = waiting,
+                earn = earnState,
+                earnHandlers = earnHandlers,
+                earnNotice = earnNotice,
+                eveningReview = now.atZone(zone).hour >= 18 || now.atZone(zone).hour < 4,
+                now = now,
+            )
+            Place.HABITS -> {
+                val habitsState = remember(saved, now) { HomeState.habits(saved, now, zone) }
+                val picking = pickingRule?.let { id -> habitsState.habits?.firstOrNull { it.id == id } }
+                if (picking != null) {
+                    RulePicker(picking.name, picking.rule, remember(picking.id) { HabitRuleWatch.latest(this@MainActivity) },
+                        onSave = { rule ->
+                            pickingRule = null
+                            edit { it.change(picking.id, rule = rule) }
+                        },
+                        onCancel = { pickingRule = null })
+                } else HabitsScreen(
+                    state = habitsState,
+                    stale = stale,
+                    notice = editNotice,
+                    editing = habitEditing,
+                    editMode = habitsEditMode,
+                    onEditMode = { habitsEditMode = it },
+                    waiting = waiting,
+                    ruleLines = remember(habitsState, today, now) { habitRuleLines(habitsState.habits, today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
+                )
+            }
+            Place.ACTIVITY -> ActivityScreen(activity, now, zone)
+            Place.SETTINGS -> SettingsScreen(settings, now, zone, setupData, settingsLinks)
+        } }
+    }
+
+    private val settingsLinks by lazy {
+        cyou.rime.telemetry.collector.ui.SettingsLinks(
+            phone = { section -> startActivity(SettingsActivity.intent(this, section)) },
+            welcome = { startActivity(SetupActivity.welcome(this)) },
+            setup = { startActivity(SetupActivity.again(this)) },
+            tasks = { tasksOpen = true },
+        )
+    }
+
+    @Composable
     private fun NotPaired() {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp), verticalArrangement = Arrangement.Center) {
             if (removed) {
-                PText("This phone was removed from Telemetry", size = 20.sp, weight = FontWeight.Bold)
+                Text("This phone was removed from Telemetry", style = MaterialTheme.typography.headlineSmall)
                 Small("It was removed in the panel. Connect it again with a new setup code; what it recorded meanwhile is kept.", Modifier.padding(top = 8.dp, bottom = 16.dp))
             } else {
-                PText("This phone isn't connected yet", size = 20.sp, weight = FontWeight.Bold)
+                Text("This phone isn't connected yet", style = MaterialTheme.typography.headlineSmall)
                 Small("Finish setting it up to open Telemetry here.", Modifier.padding(top = 8.dp, bottom = 16.dp))
             }
-            Row(Modifier.tapRow("Set up") { openSetup(SetupStep.PAIR) }) { PText("Set up ›", size = 15.sp) }
-            Row(Modifier.tapRow("Phone settings") { startActivity(SettingsActivity.intent(this@MainActivity, null)) }) { PText("Phone settings ›", size = 15.sp) }
+            BigButton("Set up") { openSetup(SetupStep.PAIR) }
+            TextButton(onClick = { startActivity(SettingsActivity.intent(this@MainActivity, null)) }, Modifier.padding(top = 8.dp), shape = buttonShape()) { Text("Phone settings") }
+        }
+    }
+
+    /**
+     * Debug builds only, to look at every screen from adb without losing the
+     * pairing: debug_setup=WELCOME|CONNECT|…|READY opens that screen of the
+     * welcome and setup as it looks, debug_look=panel|you and
+     * debug_mode=light|dark|system set the look, debug_place opens a place,
+     * debug_page a Settings page, debug_tasks the tasks.
+     */
+    private fun debugOpen(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent == null) return
+        val look = LookStore.read(this)
+        val style = LookStyle.of(intent.getStringExtra("debug_look"))
+        val mode = LookMode.of(intent.getStringExtra("debug_mode"))
+        if (style != null || mode != null) LookStore.save(this, look.copy(style = style ?: look.style, mode = mode ?: look.mode))
+        intent.getStringExtra("debug_place")?.let { name -> Place.entries.firstOrNull { it.name == name }?.let { select(it) } }
+        intent.getStringExtra("debug_page")?.let { name ->
+            place = Place.SETTINGS
+            settings.open(SettingsPage.entries.firstOrNull { it.name == name })
+        }
+        if (intent.hasExtra("debug_tasks")) tasksOpen = intent.getBooleanExtra("debug_tasks", false)
+        when (intent.getStringExtra("debug_plan")) {
+            "morning" -> startActivity(PlanActivity.today(this))
+            "evening" -> startActivity(PlanActivity.evening(this))
+        }
+        intent.getStringExtra("debug_setup")?.let { screen ->
+            startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_DEBUG_SCREEN, screen))
         }
     }
 }

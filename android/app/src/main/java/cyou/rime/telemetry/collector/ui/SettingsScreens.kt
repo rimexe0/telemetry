@@ -20,7 +20,22 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,16 +79,25 @@ import cyou.rime.telemetry.collector.SettingsSection
 import java.time.Instant
 import java.time.ZoneId
 
+/** What the Settings place opens outside itself. */
+class SettingsLinks(
+    val phone: (SettingsSection) -> Unit,
+    /** The welcome pages again. */
+    val welcome: () -> Unit,
+    /** The setup from its first step. */
+    val setup: () -> Unit,
+    /** Goals and tasks, edited in place. */
+    val tasks: () -> Unit,
+)
+
 /** Every setting in one grouped list, as the panel's Settings; each row shows its value and opens its page. */
 @Composable
-fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (SettingsSection) -> Unit) {
+fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.rime.telemetry.collector.SetupData, links: SettingsLinks) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val page = data.page
     if (page != null) {
         BackHandler { data.open(null) }
-        AppPage {
-            ActWord("‹ Settings") { data.open(null) }
-            PageHead(page.title)
+        AppPage(page.title, onBack = { data.open(null) }) {
             when (page) {
                 SettingsPage.BUDGET -> BudgetPage(data, now, zone)
                 SettingsPage.TIMES -> TimesPage(data, now, zone)
@@ -81,12 +105,13 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (Set
                 SettingsPage.LOCK -> LockPage(data, now, zone)
                 SettingsPage.DEVICES -> DevicesPage(data, now, zone)
                 SettingsPage.SOURCES -> SourcesPage(data, now, zone)
+                SettingsPage.EARNING -> EarningPage(data, setup, now, zone)
+                SettingsPage.HABIT_LINKS -> HabitLinksPage(setup)
             }
         }
         return
     }
-    AppPage {
-        PageHead("Settings")
+    AppPage("Settings") {
         // Unreachable or refused: said once, over the list.
         listOf(data.policy, data.lock).firstNotNullOfOrNull { staleLine(it, now, zone) }?.let {
             Small(it)
@@ -107,11 +132,20 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (Set
             waiting = listOfNotNull(waiting(data.policy).takeIf { !earnOn }, waiting(data.policy) || waiting(data.lock), waiting(data.policy) || waiting(data.labels), waiting(data.lock)),
         )
         if (data.waiting.isNotEmpty()) Small("${data.waiting.joinToString(", ") { it.label }}: waiting to be sent.", Modifier.padding(top = 6.dp))
+        Group("Tasks and earning")
+        Rows(
+            listOf(
+                Triple(SettingsPage.EARNING.title, if (policy == null) "" else if (earnOn) "On" else "Off") { data.open(SettingsPage.EARNING) },
+                Triple("Goals and tasks", setupCount(setup.goals.size, "goal", setup.tasks.size, "task")) { links.tasks() },
+                Triple(SettingsPage.HABIT_LINKS.title, setup.groups.size.let { if (it == 0) "" else "$it ${if (it == 1) "group" else "groups"}" }) { data.open(SettingsPage.HABIT_LINKS) },
+            ),
+            waiting = listOf(waiting(data.policy)),
+        )
         Group("This phone")
         Rows(
             listOf(
-                Triple("Permissions", "") { onPhone(SettingsSection.PERMISSIONS) },
-                Triple("Notifications", "") { onPhone(SettingsSection.NOTIFICATIONS) },
+                Triple("Permissions", "") { links.phone(SettingsSection.PERMISSIONS) },
+                Triple("Notifications", "") { links.phone(SettingsSection.NOTIFICATIONS) },
             ) + listOfNotNull(
                 // The app as a bubble over other apps (Android 11+).
                 Triple("Open as a bubble", "") { cyou.rime.telemetry.collector.Bubble.show(context) }.takeIf { cyou.rime.telemetry.collector.Bubble.available() },
@@ -120,22 +154,50 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (Set
                 },
             ),
         )
+        Group("Look")
+        LookCard()
         Group("System")
         Rows(
             listOf(
                 Triple(SettingsPage.DEVICES.title, SettingsRules.devicesValue(data.devices.value)) { data.open(SettingsPage.DEVICES) },
                 Triple(SettingsPage.SOURCES.title, SettingsRules.sourcesValue(data.collection.value)) { data.open(SettingsPage.SOURCES) },
+                Triple("What Telemetry does", "") { links.welcome() },
+                Triple("Run setup again", "") { links.setup() },
             ),
             waiting = listOf(waiting(data.devices), waiting(data.collection)),
         )
     }
 }
 
+private fun setupCount(a: Int, aWord: String, b: Int, bWord: String): String =
+    "$a $aWord${if (a == 1) "" else "s"} · $b $bWord${if (b == 1) "" else "s"}"
+
+/** The look: Panel or Material You, and light, dark or as the phone is set. Applies at once. */
+@Composable
+private fun LookCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val look = LookStore.flow(context).collectAsState().value ?: LookStore.read(context)
+    SettingsBox {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Segments(LookStyle.entries, look.style, { it.label }) { LookStore.save(context, look.copy(style = it)) }
+            Segments(LookMode.entries, look.mode, { it.label }, small = true) { LookStore.save(context, look.copy(mode = it)) }
+        }
+    }
+}
+
 @Composable
 private fun Group(title: String) {
-    val colors = panelColors()
-    Text(title.uppercase(), Modifier.padding(top = 18.dp, bottom = 6.dp),
-        style = TextStyle(fontFamily = Mono, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.08.em, color = colors.muted))
+    val panel = isPanel()
+    Text(if (panel) title.uppercase() else title, Modifier.padding(start = if (panel) 0.dp else 4.dp, top = 18.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelMedium, color = if (panel) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+}
+
+/** The box a group's rows sit in: the panel's 1dp box, or a filled card. */
+@Composable
+internal fun SettingsBox(content: @Composable ColumnScope.() -> Unit) {
+    if (isPanel()) OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface), content = content)
+    else Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), content = content)
 }
 
 /** Nothing saved for it yet and the answer still on its way. */
@@ -148,60 +210,42 @@ private fun PlaceholderCard(label: String, lines: Int = 3) = PanelCard(label) { 
 @Composable
 private fun Rows(rows: List<Triple<String, String, () -> Unit>>, waiting: List<Boolean> = emptyList()) {
     val colors = panelColors()
-    Column(Modifier.fillMaxWidth().background(colors.panel).border(1.dp, colors.fg)) {
+    SettingsBox {
         rows.forEachIndexed { index, (label, value, open) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 50.dp)
-                    .drawBehind { if (index > 0) drawRect(colors.line, Offset.Zero, Size(size.width, 1.dp.toPx())) }
-                    .semantics { contentDescription = if (value.isEmpty()) label else "$label, $value" }
-                    .clickable(role = Role.Button, onClick = open)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PText(label, Modifier.weight(1f), size = 14.5.sp)
-                // A grey bar where the value goes, while it is on its way.
-                if (value.isEmpty() && waiting.getOrElse(index) { false }) Box(Modifier.width(56.dp).height(10.dp).background(colors.soft))
-                if (value.isNotEmpty()) Text(value, Modifier.weight(0.8f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-                    style = TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = colors.muted))
-                PText("›", color = colors.muted, size = 17.sp)
-            }
+            if (index > 0) HorizontalDivider(color = colors.line)
+            ListItem(
+                headlineContent = { PText(label, size = 14.5.sp) },
+                trailingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // A grey bar where the value goes, while it is on its way.
+                        if (value.isEmpty() && waiting.getOrElse(index) { false }) PlaceholderBar(1f, Modifier.width(56.dp))
+                        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                            style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.muted)
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.semantics { contentDescription = if (value.isEmpty()) label else "$label, $value" }.clickable(role = Role.Button, onClick = open),
+            )
         }
     }
 }
 
-/** A field for a number or a clock time, with the panel's underline. */
+/** A field for a number or a clock time. */
 @Composable
-private fun Field(value: String, label: String, modifier: Modifier, keyboard: KeyboardType = KeyboardType.Number, secret: Boolean = false, onChange: (String) -> Unit) {
-    val colors = panelColors()
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = modifier.semantics { contentDescription = label }
-            .drawBehind { drawRect(colors.fg, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .padding(top = 8.dp, bottom = 6.dp),
-        singleLine = true,
-        textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = colors.fg),
-        cursorBrush = SolidColor(colors.fg),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-    )
-}
+private fun Field(value: String, label: String, modifier: Modifier, keyboard: KeyboardType = KeyboardType.Number, secret: Boolean = false, onChange: (String) -> Unit) =
+    LineField(value, label, modifier, keyboard = keyboard, secret = secret, onChange = onChange)
 
 @Composable
-private fun Check(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.tapRow(label, enabled) { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SquareCheck(checked, enabled)
-        PText(label, size = 14.sp)
-    }
-}
+private fun Check(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
+    SwitchRow(label, checked, enabled = enabled, onChange = onChange)
 
 /** A labelled line of a form: the label on the left, the field on the right. */
 @Composable
 private fun Labeled(label: String, unit: String = "", content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Small(label, Modifier.weight(1f), color = panelColors().fg)
-        Box(Modifier.width(84.dp)) { content() }
+        Box(Modifier.width(96.dp)) { content() }
         Small(unit, Modifier.width(32.dp).padding(start = 6.dp))
     }
 }
@@ -217,16 +261,7 @@ private fun ChangeState(data: SettingsData, kind: String, zone: ZoneId) {
 
 /** A question before a save: why it needs a second look, and Save anyway or Cancel. */
 @Composable
-private fun Confirm(message: String, onYes: () -> Unit, onNo: () -> Unit) {
-    val colors = panelColors()
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, colors.fg).padding(10.dp)) {
-        PText("$message Save anyway?", size = 13.5.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ActWord("Save anyway", bold = true, onClick = onYes)
-            ActWord("Cancel", onClick = onNo)
-        }
-    }
-}
+private fun Confirm(message: String, onYes: () -> Unit, onNo: () -> Unit) = ConfirmDialog(message, onYes = onYes, onNo = onNo)
 
 /**
  * While the settings lock holds, the rules are not shown: only the PIN,
@@ -245,7 +280,7 @@ private fun PinGate(data: SettingsData, lock: LockView, zone: ZoneId) {
         val open = lock.pinOpen && lock.triesLeft > 0 && !data.busy
         Row(verticalAlignment = Alignment.CenterVertically) {
             Field(pin, "PIN", Modifier.weight(1f), KeyboardType.NumberPassword, secret = true) { pin = it.take(32) }
-            ActWord(if (data.busy) "Checking…" else "Unlock", enabled = open && pin.isNotEmpty(), bold = true) {
+            ActWord("Unlock", enabled = open && pin.isNotEmpty(), bold = true) {
                 data.unlock(pin)
                 pin = ""
             }
@@ -406,12 +441,11 @@ private fun DistractionsPage(data: SettingsData, now: Instant, zone: ZoneId) {
             labels == null -> Unit
             labels.isEmpty() -> Small("No labels yet.", Modifier.padding(top = 6.dp))
             else -> labels.sortedWith(compareBy({ it.label }, { it.match })).forEach { label ->
-                Row(Modifier.fillMaxWidth().drawBehind {
-                    drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     PText(label.match, Modifier.weight(1f), size = 13.5.sp, maxLines = 1)
                     Small("${if (label.kind == "site") "site" else "app"} · ${label.label}")
                 }
+                RowRule()
             }
         }
         Small("Labels change through the assistant: it shows the exact change, and you approve it.", Modifier.padding(top = 6.dp))
@@ -448,7 +482,7 @@ private fun DevicesPage(data: SettingsData, now: Instant, zone: ZoneId) {
     val colors = panelColors()
     PanelCard("Add a device") {
         Small("A setup code connects a new device at once. It is used once.", Modifier.padding(top = 6.dp))
-        ActWord(if (data.busy) "Making a code…" else "Make a setup code", enabled = !data.busy, bold = true) { data.addDevice() }
+        ActWord("Make a setup code", enabled = !data.busy, bold = true) { data.addDevice() }
         data.notices["devices"]?.let { Small(it, color = colors.fg) }
         data.setupCode?.let { code ->
             code.qrPng?.let { png ->
@@ -473,13 +507,12 @@ private fun DevicesPage(data: SettingsData, now: Instant, zone: ZoneId) {
             devices == null -> Unit
             devices.isEmpty() -> Small("No devices", Modifier.padding(top = 6.dp))
             else -> devices.forEach { device ->
-                Column(Modifier.fillMaxWidth().drawBehind {
-                    drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                }.padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     PText(device.name, size = 14.sp, weight = FontWeight.Bold, color = if (device.revoked) colors.muted else colors.fg)
                     Small(device.id)
                     if (device.revoked) Small("Removed · add it again with a setup code")
                 }
+                RowRule()
             }
         }
         Small("Removing a device is done in the panel.", Modifier.padding(top = 6.dp))
@@ -512,12 +545,49 @@ private fun SourcesPage(data: SettingsData, now: Instant, zone: ZoneId) {
     }
     PanelCard("Sources", "${collection.sources.size}") {
         collection.sources.sortedByDescending { it.lastCollected }.forEach { source ->
-            Column(Modifier.fillMaxWidth().drawBehind {
-                drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-            }.padding(vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 PText(source.kind, size = 13.5.sp)
                 Small("${source.device} · ${"%,d".format(java.util.Locale.UK, source.count)} records · last ${ago(source.lastCollected)}")
             }
+            RowRule()
         }
     }
+}
+
+/**
+ * Earned distractions, as setup sets them: the suggestions, the calm things
+ * and every number, and On. The server decides: a looser change waits for
+ * the next day and the settings lock asks for the PIN.
+ */
+@Composable
+private fun EarningPage(data: SettingsData, setup: cyou.rime.telemetry.collector.SetupData, now: Instant, zone: ZoneId) {
+    staleLine(data.policy, now, zone)?.let { Small(it); Gap(8.dp) }
+    val lock = data.lock.value
+    if (lock != null && lock.holds()) {
+        PinGate(data, lock, zone)
+        return
+    }
+    val policy = data.policy.value ?: run {
+        if (waiting(data.policy)) PlaceholderCard("Earning", 6)
+        return
+    }
+    val current = remember(policy) { cyou.rime.telemetry.collector.EarnDraft.of(policy.earn) }
+    var draft by remember(policy) { mutableStateOf(current) }
+    var anyHabit by remember(policy) { mutableStateOf(false) }
+    lock?.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.", Modifier.padding(bottom = 8.dp)) }
+    val waitingNext = policy.earnNext?.takeIf { policy.earnNextFrom != null && !SettingsRules.started(policy.earnNextFrom, now, policy.zone) }
+    if (waitingNext != null) Small("A change waits until ${SettingsRules.waitStart(policy.earnNextFrom, zone)}.", Modifier.padding(bottom = 8.dp))
+    PanelCard("Earning") {
+        SwitchRow("On", draft.enabled, detail = if (draft.enabled) "Distractions open only with earned time." else "The budget and everything before apply.") { draft = draft.copy(enabled = it) }
+    }
+    EarningEditor(draft, anyHabit, setup, onAnyHabit = { anyHabit = it }) { draft = it }
+    BigButton("Save", enabled = draft != current) { data.saveEarn(draft.toJson()) }
+    ChangeState(data, SettingsChange.EARN, zone)
+}
+
+/** The habits with their groups, goals and tasks, linked by tapping; and a new habit. */
+@Composable
+private fun HabitLinksPage(setup: cyou.rime.telemetry.collector.SetupData) {
+    Small("Group your habits, or tie them to a goal or a task. Earning can name a group.", Modifier.padding(bottom = 8.dp))
+    HabitLinks(setup)
 }

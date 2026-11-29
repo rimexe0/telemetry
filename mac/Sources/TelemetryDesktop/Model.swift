@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var answered: Set<Int64> = []
     @Published private(set) var busy = false
     @Published var backdateDismissed: Set<Int64> = []
+    /// The collector has been asked at least once.
+    private(set) var polled = false
     /// Rendering views offscreen: no windows, Shortcuts or effects.
     var headless = false
 
@@ -82,6 +84,7 @@ final class AppModel: ObservableObject {
         if let fresh { reply = fresh }
         prompt = waiting
         backdateHint = hint
+        polled = true
         tick()
     }
 
@@ -98,6 +101,7 @@ final class AppModel: ObservableObject {
         focus.apply(moment.decision?.focus == true)
         windDown.update()
         morning.update()
+        windows.welcomeOnFirstLaunch()
     }
 
     /// The slow effects at the edges of a session, and the break screen.

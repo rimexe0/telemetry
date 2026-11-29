@@ -13,7 +13,8 @@ final class FocusController: ObservableObject {
     /// The Shortcuts are missing and the owner has not hidden the setup row.
     @Published private(set) var needsSetup = false
     @Published private(set) var checked = false
-    private var available = false
+    /// Both Shortcuts exist.
+    @Published private(set) var available = false
     private var applied: Bool?
     private let hiddenKey = "FocusSetupHidden"
     var dryRun = false
@@ -23,10 +24,12 @@ final class FocusController: ObservableObject {
             let names = Self.run(["list"]).output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             let found = names.contains(Self.on) && names.contains(Self.off)
             await MainActor.run {
+                // Only Shortcuts that just appeared get the current state
+                // again; checking repeatedly never re-runs them.
+                if found && !self.available { self.applied = nil }
                 self.available = found
                 self.checked = true
                 self.needsSetup = !found && !UserDefaults.standard.bool(forKey: self.hiddenKey)
-                if found { self.applied = nil }
             }
         }
     }
