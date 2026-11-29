@@ -47,6 +47,9 @@ type ScheduleChange struct {
 	// Budget replaces the distraction budget's settings; asking less waits
 	// for the next day and is a loosening like any other.
 	Budget *policy.Budget `json:"budget,omitempty"`
+	// Earn replaces the earned-distraction and pomodoro settings; asking
+	// less waits for the next day (2026-11-29).
+	Earn *policy.Earn `json:"earn,omitempty"`
 }
 
 // windowMinutes marks each minute of the day the windows cover.
@@ -99,7 +102,8 @@ func scheduleLoosens(config policy.Config, change ScheduleChange, now time.Time)
 		change.SettingsLock != nil && config.SettingsLockAt(now).Looser(*change.SettingsLock) ||
 		change.Bedtime != nil && config.BedtimeAt(now).Looser(*change.Bedtime) ||
 		change.Extension != nil && config.ExtensionRuleAt(now).Looser(*change.Extension) ||
-		change.Budget != nil && config.BudgetAt(now).Looser(*change.Budget)
+		change.Budget != nil && config.BudgetAt(now).Looser(*change.Budget) ||
+		change.Earn != nil && config.EarnAt(now).Looser(*change.Earn)
 }
 
 // noLooser reports whether incoming asks no less than the stored rule.
@@ -150,7 +154,7 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	before := map[string]any{
 		"outside": config.OutsideAt(now), "opening_rule": config.OpeningRuleAt(now), "morning": config.MorningAt(now),
 		"settings_lock": config.SettingsLockAt(now), "bedtime": config.BedtimeAt(now), "extension": config.ExtensionRuleAt(now),
-		"budget": config.BudgetAt(now),
+		"budget": config.BudgetAt(now), "earn": config.EarnAt(now),
 	}
 	// A correction applies at once only when it asks no less than the rule
 	// in force before the last change.
@@ -177,6 +181,8 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 			return noLooser(raw, change.Bedtime, policy.Bedtime.Looser)
 		case "budget":
 			return noLooser(raw, change.Budget, policy.Budget.Looser)
+		case "earn":
+			return noLooser(raw, change.Earn, policy.Earn.Looser)
 		}
 		return false
 	}
@@ -263,6 +269,21 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	if change.Budget != nil && (immediate || correcting("budget")) {
 		config.Budget, config.BudgetNext, config.BudgetNextFrom = *change.Budget, nil, ""
 	}
+	earnRule := config.EarnAt(now)
+	if change.Earn != nil {
+		replaced := earnRule
+		previous.Earn = &replaced
+		next := *change.Earn
+		if err := next.Normalize(); err != nil {
+			return ScheduleChange{}, config, 0, fmt.Errorf("%w: %s", ErrInvalidAgentChange, err)
+		}
+		change.Earn = &next
+		earnRule = next
+	}
+	config = config.WithEarn(earnRule, now)
+	if change.Earn != nil && (immediate || correcting("earn")) {
+		config.Earn, config.EarnNext, config.EarnNextFrom = *change.Earn, nil, ""
+	}
 	// Unlocked with the PIN, or correcting a rule that only just changed or
 	// has not yet taken effect: what was asked applies today.
 	if change.Extension != nil && (immediate || correcting("extension")) {
@@ -287,7 +308,7 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	// before) asks no less than before, so it opens no loophole case.
 	if loosens && !immediate {
 		others := change
-		others.Outside, others.OpeningRule, others.Morning, others.SettingsLock, others.Bedtime, others.Extension, others.Budget = nil, nil, nil, nil, nil, nil, nil
+		others.Outside, others.OpeningRule, others.Morning, others.SettingsLock, others.Bedtime, others.Extension, others.Budget, others.Earn = nil, nil, nil, nil, nil, nil, nil, nil
 		onlyCorrections := !scheduleLoosens(original, others, now)
 		check := func(name string, loosened bool) {
 			if loosened && !correcting(name) {
@@ -301,12 +322,13 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 		check("bedtime", change.Bedtime != nil && original.BedtimeAt(now).Looser(*change.Bedtime))
 		check("extension", change.Extension != nil && original.ExtensionRuleAt(now).Looser(*change.Extension))
 		check("budget", change.Budget != nil && original.BudgetAt(now).Looser(*change.Budget))
+		check("earn", change.Earn != nil && original.EarnAt(now).Looser(*change.Earn))
 		loosens = !onlyCorrections
 	}
 	after := map[string]any{
 		"outside": config.OutsideAt(now), "opening_rule": config.OpeningRuleAt(now), "morning": config.MorningAt(now),
 		"settings_lock": config.SettingsLockAt(now), "bedtime": config.BedtimeAt(now), "extension": config.ExtensionRuleAt(now),
-		"budget": config.BudgetAt(now),
+		"budget": config.BudgetAt(now), "earn": config.EarnAt(now),
 	}
 	for name := range before {
 		if !reflect.DeepEqual(before[name], after[name]) {

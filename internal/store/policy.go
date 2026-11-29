@@ -79,6 +79,11 @@ func (p *Postgres) SavePolicy(ctx context.Context, config policy.Config, note st
 		budgetLoosens = stored.BudgetAt(now).Looser(budgetRule)
 		config.Budget, config.BudgetNext, config.BudgetNextFrom, config.BudgetSince = stored.Budget, stored.BudgetNext, stored.BudgetNextFrom, stored.BudgetSince
 		config = config.WithBudget(budgetRule, now)
+		// Earned distractions too (2026-11-29).
+		earnRule := config.EarnAt(now)
+		budgetLoosens = budgetLoosens || stored.EarnAt(now).Looser(earnRule)
+		config.Earn, config.EarnNext, config.EarnNextFrom = stored.Earn, stored.EarnNext, stored.EarnNextFrom
+		config = config.WithEarn(earnRule, now)
 	}
 	if err := config.Normalize(); err != nil {
 		return PolicyVersion{}, fmt.Errorf("%w: %s", ErrInvalidPolicy, err)

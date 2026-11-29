@@ -65,6 +65,7 @@ type Server struct {
 	config     Config
 	mux        *http.ServeMux
 	budget     budgetCache
+	earn       earnCache
 	dayRows    activityDaysCache
 }
 
@@ -145,6 +146,25 @@ func New(repository store.Repository, config Config) (*Server, error) {
 	server.mux.HandleFunc("GET /v1/device/habits/heatmap", server.deviceHabitHeatmap)
 	server.mux.HandleFunc("POST /v1/device/habits/{id}/tick", server.deviceTick)
 	server.mux.HandleFunc("POST /v1/device/habits/{id}/untick", server.deviceUntick)
+	server.mux.HandleFunc("GET /v1/earn/today", server.earnTodayHandler)
+	server.mux.HandleFunc("GET /v1/earn/day/{day}", server.earnDay)
+	server.mux.HandleFunc("GET /v1/goals", server.goals)
+	server.mux.HandleFunc("POST /v1/goals", server.goals)
+	server.mux.HandleFunc("PATCH /v1/goals/{id}", server.goals)
+	server.mux.HandleFunc("GET /v1/tasks", server.tasks)
+	server.mux.HandleFunc("POST /v1/tasks", server.tasks)
+	server.mux.HandleFunc("PATCH /v1/tasks/{id}", server.tasks)
+	server.mux.HandleFunc("POST /v1/tasks/{id}/done", server.taskDone(true))
+	server.mux.HandleFunc("POST /v1/tasks/{id}/undone", server.taskDone(false))
+	server.mux.HandleFunc("GET /v1/earn/plan/{day}", server.earnPlan)
+	server.mux.HandleFunc("PUT /v1/earn/plan/{day}", server.earnPlan)
+	server.mux.HandleFunc("GET /v1/earn/sessions", server.listSessions)
+	server.mux.HandleFunc("POST /v1/earn/sessions", server.startSession)
+	server.mux.HandleFunc("POST /v1/earn/sessions/{id}/stop", server.sessionAction("stop"))
+	server.mux.HandleFunc("POST /v1/earn/sessions/{id}/answer", server.sessionAction("answer"))
+	server.mux.HandleFunc("POST /v1/earn/sessions/{id}/backdate", server.sessionAction("backdate"))
+	server.mux.HandleFunc("POST /v1/earn/break/urgent", server.urgentBreak)
+	server.mux.HandleFunc("POST /v1/earn/recovery", server.recovery)
 	server.mux.HandleFunc("GET /v1/budget", server.budgetOverview)
 	server.mux.HandleFunc("POST /v1/door", server.ownerCreateDoor)
 	server.mux.HandleFunc("POST /v1/door/{id}/cancel", server.ownerCancelDoor)

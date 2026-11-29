@@ -59,6 +59,13 @@ func Timeline(config Config, version int64, facts Facts, from, to time.Time) []S
 		add(budget.EndsAt)
 		add(budget.DayEnd)
 	}
+	if earn := facts.Earn; earn != nil {
+		for _, phase := range earn.Phases {
+			add(phase.From)
+			add(phase.To)
+		}
+		add(earn.DayEnd)
+	}
 	if facts.BreakSince != nil {
 		add(*facts.BreakSince)
 	}
@@ -115,7 +122,7 @@ func Timeline(config Config, version int64, facts Facts, from, to time.Time) []S
 				}
 			}
 		}
-		for _, date := range []string{config.OutsideNextFrom, config.MorningNextFrom, config.BedtimeNextFrom, config.ExtensionNextFrom, config.BudgetNextFrom} {
+		for _, date := range []string{config.OutsideNextFrom, config.MorningNextFrom, config.BedtimeNextFrom, config.ExtensionNextFrom, config.BudgetNextFrom, config.EarnNextFrom} {
 			if date == "" {
 				continue
 			}

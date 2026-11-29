@@ -368,6 +368,16 @@ func (p *Postgres) RevertAgentChange(ctx context.Context, id int64) (AgentChange
 		if revert, err = insertAgentChange(ctx, tx, original.Kind, written, previous, reason, nil, &original.ID); err != nil {
 			return AgentChange{}, err
 		}
+	case AgentChangeGoals, AgentChangeWorkTasks, AgentChangeEarnPlan:
+		revertFn := map[string]func(context.Context, pgx.Tx, json.RawMessage) (any, any, error){
+			AgentChangeGoals: revertGoals, AgentChangeWorkTasks: revertWorkTasks, AgentChangeEarnPlan: revertEarnPlan}[original.Kind]
+		written, previous, err := revertFn(ctx, tx, original.Previous)
+		if err != nil {
+			return AgentChange{}, err
+		}
+		if revert, err = insertAgentChange(ctx, tx, original.Kind, written, previous, reason, nil, &original.ID); err != nil {
+			return AgentChange{}, err
+		}
 	case AgentChangeFollowUps:
 		written, previous, err := revertFollowUps(ctx, tx, original.Previous)
 		if err != nil {

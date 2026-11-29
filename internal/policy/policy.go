@@ -117,6 +117,11 @@ type Config struct {
 	// BudgetSince is when the budget was last switched on. Days before it
 	// are never charged, so switching it on brings no debt or penalty.
 	BudgetSince *time.Time `json:"budget_since,omitempty"`
+	// Earn replaces the budget, doors, the emergency unlock and the old
+	// planning while enabled (owner decision 2026-11-29).
+	Earn         Earn   `json:"earn,omitempty"`
+	EarnNext     *Earn  `json:"earn_next,omitempty"`
+	EarnNextFrom string `json:"earn_next_from,omitempty"`
 	// RuleChanged is when each rule last changed in force, by name
 	// (outside, opening_rule, morning, settings_lock, bedtime, extension,
 	// budget),
@@ -233,6 +238,8 @@ type Facts struct {
 	// budget is on.
 	Door   *DoorFact   `json:"door,omitempty"`
 	Budget *BudgetFact `json:"budget,omitempty"`
+	// Earn is the earn day's phases while earn is on.
+	Earn *EarnFact `json:"earn,omitempty"`
 }
 
 type Targets struct {
@@ -256,6 +263,10 @@ type Decision struct {
 	RequireExtensionSeconds int `json:"require_extension_seconds,omitempty"`
 	// Grayscale asks devices to turn their screens grayscale (wind-down).
 	Grayscale     bool     `json:"grayscale,omitempty"`
+	// Focus asks devices to turn on their focus mode and go quiet; Rest
+	// asks them to show the break screen over everything.
+	Focus bool `json:"focus,omitempty"`
+	Rest  bool `json:"rest,omitempty"`
 	BlockedGroups []string `json:"blocked_groups"`
 	Blocked       Targets  `json:"blocked"`
 	AlwaysAllowed Targets  `json:"always_allowed"`
@@ -368,6 +379,13 @@ func (c *Config) Normalize() error {
 		}
 	}
 	for _, rule := range []*MorningRule{&c.Morning, c.MorningNext} {
+		if rule != nil {
+			if err := rule.Normalize(); err != nil {
+				return err
+			}
+		}
+	}
+	for _, rule := range []*Earn{&c.Earn, c.EarnNext} {
 		if rule != nil {
 			if err := rule.Normalize(); err != nil {
 				return err
@@ -515,6 +533,18 @@ func evaluate(config Config, version int64, facts Facts, at time.Time) Decision 
 		blockDistractions(nil)
 		return decision
 	}
+	earnOn := config.EarnAt(at).Enabled
+	if earnOn {
+		if phase := facts.Earn.phaseAt(at); phase.Kind == EarnBreak {
+			decision.Mode = ModeBreak
+			decision.BlockAll = len(config.Essentials) > 0
+			decision.Rest, decision.Focus = true, phase.Focus
+			decision.Reason = "Break until " + clock(phase.To) + ". Rest away from screens."
+			decision.Basis = append(decision.Basis, "earn:break")
+			blockDistractions(nil)
+			return decision
+		}
+	}
 	for _, gate := range facts.Gates {
 		if gate.Satisfied || at.Before(gate.ActiveFrom) || !at.Before(gate.Until) {
 			continue
@@ -544,6 +574,47 @@ func evaluate(config Config, version int64, facts Facts, at time.Time) Decision 
 		decision.Reason = "Scan the morning code to open the day. It opens at " + rule.Until + " at the latest."
 		decision.Basis = append(decision.Basis, "morning")
 		blockDistractions(nil)
+		return decision
+	}
+	if earnOn {
+		if rule := config.OutsideAt(at); outsideHolds(rule, facts, location, at) {
+			decision.Mode = ModeOutside
+			decision.BlockAll = slices.Contains(rule.Holds, HoldLock) && len(config.Essentials) > 0
+			decision.Reason = fmt.Sprintf("Go outside first: %d of %d minutes today.", int(facts.OutsideMinutes), rule.Minutes)
+			decision.Basis = append(decision.Basis, "outside")
+			blockDistractions(nil)
+			return decision
+		}
+		phase := facts.Earn.phaseAt(at)
+		decision.Focus = phase.Focus
+		switch phase.Kind {
+		case EarnWork, EarnWindDown:
+			decision.Mode = ModeWork
+			title := phase.Title
+			if title == "" {
+				title = "your task"
+			}
+			decision.Reason = "Working on " + title + " until " + clock(phase.To) + "."
+			decision.Basis = append(decision.Basis, "earn:"+phase.Kind)
+			blockDistractions(nil)
+		case EarnOpen:
+			decision.Mode = ModeLeisure
+			decision.Reason = "Earned time until " + clock(phase.To) + "."
+			decision.Grayscale = decision.Grayscale || phase.Grayscale
+			decision.Basis = append(decision.Basis, "earn:open")
+			decision.Blocked = emptyTargets()
+		case EarnFree:
+			decision.Mode = ModeLeisure
+			decision.Reason = "Everything planned is done. Free time."
+			decision.Grayscale = decision.Grayscale || phase.Grayscale
+			decision.Basis = append(decision.Basis, "earn:free")
+			decision.Blocked = emptyTargets()
+		default:
+			decision.Mode = ModeClosed
+			decision.Reason = earnReasonClosed(facts.Earn)
+			decision.Basis = append(decision.Basis, "earn:closed")
+			blockDistractions(nil)
+		}
 		return decision
 	}
 	if execution := facts.Execution; execution != nil && execution.Recovery {

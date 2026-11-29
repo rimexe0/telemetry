@@ -186,6 +186,18 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	if err != nil {
 		return nil, err
 	}
+	var earnPart any
+	var earnBody any
+	if config.EarnAt(now).Enabled {
+		state, err := s.earnState(ctx, config, version, budget.DayOf(config, now), now)
+		if err != nil {
+			return nil, err
+		}
+		if state, err = s.earnBody(ctx, state, now); err != nil {
+			return nil, err
+		}
+		earnPart, earnBody = earnPrint(state), state
+	}
 	// The budget's sliding ends move with the clock while nothing is used;
 	// the fingerprint follows them in coarse steps so devices are not woken
 	// on every request, yet never keep an end that is already too early.
@@ -196,7 +208,8 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 		printTimeline = policy.Timeline(config, version, steady, now.Add(-10*time.Minute), now.Add(deviceTimeline))
 	}
 	body := map[string]any{
-		"fingerprint":  nowFingerprint(printDecision, printTimeline, task, facts.PlanExists, openFollowUps, budgetPrint(budgetResult.State)),
+		"fingerprint":  nowFingerprint(printDecision, printTimeline, task, facts.PlanExists, openFollowUps, budgetPrint(budgetResult.State), earnPart),
+		"earn":         earnBody,
 		"budget":       budgetResult.State,
 		"generated_at": now,
 		"tracking":     tracking,
@@ -223,7 +236,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 // and its timeline (without the times that move with every request), the
 // current task, whether a plan exists, and the open follow-ups. What is on
 // screen right now is left out, or every device would wake all the time.
-func nowFingerprint(decision policy.Decision, timeline []policy.Segment, task *deviceTask, planExists bool, followUps []store.FollowUp, budgetPart any) string {
+func nowFingerprint(decision policy.Decision, timeline []policy.Segment, task *deviceTask, planExists bool, followUps []store.FollowUp, budgetPart any, earnPart ...any) string {
 	strip := func(decision policy.Decision) policy.Decision {
 		decision.At = time.Time{}
 		return decision
@@ -243,6 +256,9 @@ func nowFingerprint(decision policy.Decision, timeline []policy.Segment, task *d
 	// Without a budget the fingerprint is the same as before it existed.
 	if budgetPart != nil {
 		fields["budget"] = budgetPart
+	}
+	if len(earnPart) > 0 && earnPart[0] != nil {
+		fields["earn"] = earnPart[0]
 	}
 	encoded, _ := json.Marshal(fields)
 	sum := sha256.Sum256(encoded)

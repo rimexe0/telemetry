@@ -174,6 +174,11 @@ type BlockingScheduleOutput struct {
 	Bedtime          BedtimeIO            `json:"bedtime" jsonschema:"in force today"`
 	Extension        ExtensionIO          `json:"extension" jsonschema:"in force today"`
 	Budget           BudgetScheduleOutput `json:"budget"`
+	// Earn is the earned-distraction and pomodoro settings in force, and
+	// the looser ones waiting for the next day.
+	Earn         policy.Earn  `json:"earn"`
+	EarnNext     *policy.Earn `json:"earn_next,omitempty"`
+	EarnNextFrom string       `json:"earn_next_from,omitempty"`
 	Notes            string               `json:"notes"`
 }
 
@@ -217,6 +222,7 @@ type SetBlockingScheduleInput struct {
 	Bedtime             *BedtimeIO      `json:"bedtime,omitempty" jsonschema:"bed hours; replaces the current ones"`
 	Extension           *ExtensionIO    `json:"extension,omitempty" jsonschema:"the browser extension rule; replaces the current one"`
 	Budget              *BudgetIO       `json:"budget,omitempty" jsonschema:"the whole distraction budget; replaces the current one. Asking less in any way waits for the next day and opens a loophole case"`
+	Earn                *policy.Earn    `json:"earn,omitempty" jsonschema:"the whole earned-distraction and pomodoro settings (tasks-and-pomodoro.md); replaces the current ones. While enabled it replaces the budget, doors and the old planning. Asking less waits for the next day"`
 	Reason              string          `json:"reason" jsonschema:"the owner's words where possible"`
 }
 
@@ -310,6 +316,11 @@ func scheduleOutput(ctx context.Context, repository store.Repository, config pol
 	output.Bedtime = BedtimeIO{Enabled: bedtime.Enabled, Start: bedtime.Start, End: bedtime.End, WindDownMinutes: bedtime.WindDownMinutes}
 	output.Extension = ExtensionIO(config.ExtensionRuleAt(now))
 	output.Budget.Rule = BudgetIO(config.BudgetAt(now))
+	output.Earn = config.EarnAt(now).Filled()
+	if config.EarnNext != nil && !policy.Started(config.Timezone, config.EarnNextFrom, now) {
+		next := config.EarnNext.Filled()
+		output.EarnNext, output.EarnNextFrom = &next, config.EarnNextFrom
+	}
 	if config.BudgetNext != nil && !policy.Started(config.Timezone, config.BudgetNextFrom, now) {
 		next := BudgetIO(*config.BudgetNext)
 		output.Budget.Next, output.Budget.NextFrom = &next, config.BudgetNextFrom
@@ -381,7 +392,8 @@ func addScheduleTools(server *mcp.Server, repository store.Repository, now func(
 		if rule := input.Budget; rule != nil {
 			change.Budget = (*policy.Budget)(rule)
 		}
-		if change.ClosedByDefault == nil && change.DistractionTimes == nil && change.LockUntilPlanned == nil && change.Outside == nil && change.OpeningRule == nil && change.Morning == nil && change.SettingsLock == nil && change.Bedtime == nil && change.Extension == nil && change.Budget == nil && len(change.AddOpenAddresses)+len(change.RemoveOpenAddresses) == 0 {
+		change.Earn = input.Earn
+		if change.ClosedByDefault == nil && change.DistractionTimes == nil && change.LockUntilPlanned == nil && change.Outside == nil && change.OpeningRule == nil && change.Morning == nil && change.SettingsLock == nil && change.Bedtime == nil && change.Extension == nil && change.Budget == nil && change.Earn == nil && len(change.AddOpenAddresses)+len(change.RemoveOpenAddresses) == 0 {
 			return nil, SetBlockingScheduleOutput{}, errors.New("nothing to change")
 		}
 		if change.LockUntilPlanned != nil && *change.LockUntilPlanned {

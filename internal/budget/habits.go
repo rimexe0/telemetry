@@ -108,6 +108,11 @@ type Habit struct {
 	// Rule ticks the habit by itself once the records prove it; null when
 	// it has none.
 	Rule *HabitRule `json:"rule"`
+	// Group, GoalID and TaskID tie the habit to a habit group (unlock rules
+	// can name a group), a goal and a task it feeds (2026-11-29).
+	Group  string `json:"group,omitempty"`
+	GoalID *int64 `json:"goal_id,omitempty"`
+	TaskID *int64 `json:"task_id,omitempty"`
 }
 
 // ValidateName trims a habit's name and refuses an empty or long one.
