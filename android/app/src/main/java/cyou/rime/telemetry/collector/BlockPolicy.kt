@@ -14,6 +14,10 @@ data class BlockDecision(
     val alwaysAllowed: Set<String>,
     /** The wind-down before bedtime: the screen turns grayscale. */
     val grayscale: Boolean = false,
+    /** A work session (or a break while its task is not done): the phone's focus mode is on. */
+    val focus: Boolean = false,
+    /** A break: the break screen covers everything (docs/tasks-and-pomodoro.md). */
+    val rest: Boolean = false,
 ) {
     val active: Boolean get() = blockAll || blocked.isNotEmpty()
 }
@@ -51,7 +55,43 @@ object BlockPolicy {
         blocked = strings(decision.optJSONObject("blocked")?.optJSONArray("android_packages")),
         alwaysAllowed = strings(decision.optJSONObject("always_allowed")?.optJSONArray("android_packages")),
         grayscale = decision.optBoolean("grayscale"),
+        focus = decision.optBoolean("focus"),
+        rest = decision.optBoolean("rest"),
     )
+
+    /**
+     * When the run of segments covering [now] whose decision matches [wanted]
+     * ends, or null when [now] is not in one: how long a break or focus lasts.
+     */
+    fun runUntil(json: String, now: Instant, wanted: (BlockDecision) -> Boolean): Instant? {
+        val timeline = runCatching { JSONObject(json).optJSONArray("timeline") }.getOrNull() ?: return null
+        var end: Instant? = null
+        for (index in 0 until timeline.length()) {
+            val segment = timeline.optJSONObject(index) ?: continue
+            val from = runCatching { Instant.parse(segment.getString("from")) }.getOrNull() ?: continue
+            val to = runCatching { Instant.parse(segment.getString("to")) }.getOrNull() ?: continue
+            val match = segment.optJSONObject("decision")?.let { wanted(parse(it)) } == true
+            when {
+                end == null && match && !now.isBefore(from) && now.isBefore(to) -> end = to
+                end != null && match && !from.isAfter(end) -> end = to
+                end != null -> return end
+            }
+        }
+        return end
+    }
+
+    /** The next moment after [now] at which the cached timeline's decision changes. */
+    fun nextChange(json: String, now: Instant): Instant? {
+        val timeline = runCatching { JSONObject(json).optJSONArray("timeline") }.getOrNull() ?: return null
+        for (index in 0 until timeline.length()) {
+            val segment = timeline.optJSONObject(index) ?: continue
+            val from = runCatching { Instant.parse(segment.getString("from")) }.getOrNull() ?: continue
+            val to = runCatching { Instant.parse(segment.getString("to")) }.getOrNull() ?: continue
+            if (from.isAfter(now)) return from
+            if (to.isAfter(now)) return to
+        }
+        return null
+    }
 
     /**
      * Every app some decision in the cached timeline closes: the owner's

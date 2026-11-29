@@ -106,6 +106,16 @@ class TelemetryCollectionService : Service() {
         if (screenOn != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                // The first unlock of the day opens the plan screen while today's plan is not confirmed;
+                // from what is saved, before any network. Android 17 does not always deliver
+                // USER_PRESENT here, so the unlock is also watched for after the screen comes on.
+                when (intent.action) {
+                    Intent.ACTION_USER_PRESENT -> runCatching { EarnRuntime.unlocked(this@TelemetryCollectionService) }
+                        .onFailure { android.util.Log.w("EarnRuntime", "plan on unlock failed", it) }
+                    Intent.ACTION_SCREEN_ON -> EarnRuntime.watchUnlock(this@TelemetryCollectionService)
+                }
+                // A break or focus that started while the screen was off.
+                runCatching { EarnRuntime.apply(this@TelemetryCollectionService) }
                 scope.launch(Dispatchers.IO) {
                     runCatching { PolicyWatch.check(this@TelemetryCollectionService) }
                     startWatching()

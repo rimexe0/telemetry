@@ -39,6 +39,7 @@ class TelemetryNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(statusBarNotification: StatusBarNotification) {
         quiet(statusBarNotification, blocked())
+        holdBack(statusBarNotification)
         if (!PolicyStore(this).captureNotifications) return
         enqueue(statusBarNotification, "posted")
     }
@@ -63,6 +64,26 @@ class TelemetryNotificationListenerService : NotificationListenerService() {
         val blocked = blocked()
         if (blocked.isEmpty()) return
         runCatching { activeNotifications }.getOrNull()?.forEach { quiet(it, blocked) }
+    }
+
+    /**
+     * While the focus mode is on, other apps' notifications are snoozed until
+     * it ends, so they come back afterwards; calls, alarms and essentials stay.
+     */
+    private fun holdBack(notification: StatusBarNotification, essentials: Set<String>? = null) {
+        val until = FocusMode.until(this) ?: return
+        val shown = essentials ?: EarnRuntime.now(this).essentials
+        if (!FocusMode.holds(this, notification, shown)) return
+        val millis = until.toEpochMilli() - System.currentTimeMillis()
+        if (millis < 5_000L) return
+        runCatching { snoozeNotification(notification.key, millis) }
+    }
+
+    /** Holds back what other apps are already showing, as focus starts. */
+    fun holdBack() {
+        if (!FocusMode.on(this)) return
+        val essentials = EarnRuntime.now(this).essentials
+        runCatching { activeNotifications }.getOrNull()?.forEach { holdBack(it, essentials) }
     }
 
     companion object {

@@ -143,12 +143,25 @@ fun TodayScreen(
     ruleLines: Map<Long, String> = emptyMap(),
     /** True until the first try to reach the server is over: what is not saved yet shows as grey shapes. */
     waiting: Boolean = false,
+    /** Earned distractions, when on: tasks and the bank replace the budget, the door and the emergency unlock. */
+    earn: cyou.rime.telemetry.collector.EarnState? = null,
+    earnHandlers: EarnHandlers? = null,
+    earnNotice: String? = null,
+    eveningReview: Boolean = false,
+    now: java.time.Instant = java.time.Instant.now(),
 ) = Page {
     val colors = panelColors()
     PageHead("Today", dateLabel)
     if (stale != null) {
         Small(stale)
         Gap(10.dp)
+    }
+    if (earn != null && earnHandlers != null) {
+        if (earnNotice != null) {
+            Small(earnNotice)
+            Gap(8.dp)
+        }
+        EarnToday(earn, now, earnHandlers, eveningReview, waiting)
     }
 
     // Habits first: they are the point of the day (owner 2026-11-26).
@@ -178,7 +191,7 @@ fun TodayScreen(
                         SquareCheck(habit.done, state.ticksOpen)
                         PText(habit.name, Modifier.weight(1f), color = if (habit.done) colors.muted else colors.fg, size = 15.sp)
                         val worth = HabitCells.worth(habit.value)
-                        if (worth.isNotEmpty() && state.budget?.enabled != false) Small(worth)
+                        if (worth.isNotEmpty() && state.budget?.enabled != false && earn == null) Small(worth)
                     }
                     ruleLines[habit.id]?.let { Small(it, Modifier.padding(start = 32.dp, bottom = 4.dp)) }
                     WeekStrip(state.strips[habit.id].orEmpty(), letters = last, modifier = Modifier.padding(start = 32.dp))
@@ -192,7 +205,7 @@ fun TodayScreen(
     // The distraction time, kept small. There is no way to open early here:
     // the block screen asks when a distraction is opened.
     val budget = state.budget
-    PanelCard("Distraction time", state.bedtimeLabel) {
+    if (earn == null) PanelCard("Distraction time", state.bedtimeLabel) {
         when {
             budget == null && !state.budgetUnknown && waiting -> {
                 PlaceholderLines(2)

@@ -46,6 +46,14 @@ object NowCache {
         HabitWidgets.changed(context)
     }
 
+    /** Puts a new `earn` state (an answer to a session or plan call) into the cached answer. */
+    fun patchEarn(context: Context, earn: org.json.JSONObject) {
+        val entry = read(context) ?: return
+        val json = runCatching { org.json.JSONObject(entry.json).put("earn", earn).toString() }.getOrNull() ?: return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_JSON, json).commit()
+        HabitWidgets.changed(context)
+    }
+
     /** The budget in the cached answer, or null. */
     fun budget(context: Context): BudgetView? = read(context)?.json?.let(Budget::parse)
 

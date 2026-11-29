@@ -93,6 +93,10 @@ class HabitWidget : GlanceAppWidget() {
                     Text(state.header, style = text(Colors.fg, 13, bold = true), maxLines = 2)
                     state.saved?.let { Text(it, style = text(Colors.muted, 11), maxLines = 1) }
                 }
+                // The running session, then today's tasks with their levels.
+                state.session?.let { Text(it, GlanceModifier.fillMaxWidth().background(Colors.fg).clickable(openSession(context)).padding(horizontal = 8.dp, vertical = 6.dp),
+                    style = text(Colors.bg, 13, bold = true), maxLines = 1) }
+                state.tasks.forEach { task -> TaskRow(task, wide, openToday) }
                 state.empty?.let { Text(it, GlanceModifier.fillMaxWidth().clickable(openToday).padding(vertical = 4.dp), style = text(Colors.muted, 12)) }
                 // Nothing saved yet: grey rows where the habits go.
                 if (state.placeholder) repeat(3) {
@@ -111,6 +115,30 @@ class HabitWidget : GlanceAppWidget() {
             }
         }
     }
+
+    @Composable
+    private fun TaskRow(task: WidgetTask, wide: Boolean, onClick: Action) {
+        Column(GlanceModifier.fillMaxWidth().clickable(onClick).padding(vertical = 4.dp)) {
+            Text(task.title, GlanceModifier.fillMaxWidth(), style = text(if (task.done) Colors.muted else Colors.fg, 14, bold = true), maxLines = 1)
+            Spacer(GlanceModifier.height(3.dp))
+            // Three levels of six cells each; Glance draws at most ten children in a row, so each level is its own row.
+            Row(GlanceModifier.fillMaxWidth().height(6.dp)) {
+                for (level in 0 until 3) {
+                    if (level > 0) Spacer(GlanceModifier.width(3.dp))
+                    Row(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                        for (step in 0 until 6) {
+                            val cell = level * 6 + step
+                            Box(GlanceModifier.defaultWeight().fillMaxHeight().background(if (cell < task.filled) (if (task.done) Colors.doneCell else Colors.fg) else Colors.soft)) {}
+                        }
+                    }
+                }
+            }
+            if (wide) Text(task.next, GlanceModifier.padding(top = 2.dp), style = text(Colors.muted, 11), maxLines = 1)
+        }
+    }
+
+    private fun openSession(context: Context): Action =
+        actionStartActivity(Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_SESSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     @Composable
     private fun HabitRow(row: WidgetRow, open: Boolean, wide: Boolean, onClick: Action) {
@@ -244,7 +272,9 @@ object HabitWidgets {
     fun read(context: Context): WidgetState {
         val saved = Saved.read(context)
         val savedAt = NowCache.read(context)?.fetchedAt ?: HabitCache.read(context, HabitCache.LIST)?.fetchedAt
-        return WidgetModel.state(saved, savedAt, Instant.now(), ZoneId.systemDefault(), HabitRuleWatch.latest(context))
+        val now = Instant.now()
+        val earn = EarnLocal.apply(Earn.parse(saved.nowJson), EarnActions.queue(context).entries(), now)?.takeIf { it.enabled }
+        return WidgetModel.state(saved, savedAt, now, ZoneId.systemDefault(), HabitRuleWatch.latest(context), earn)
     }
 
     /**

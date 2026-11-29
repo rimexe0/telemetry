@@ -69,10 +69,16 @@ import java.util.Locale
  * Setup on first run and the setup strip stay as they were.
  */
 class MainActivity : ComponentActivity() {
-    private companion object {
-        const val REFRESH_MS = 60_000L
+    companion object {
+        private const val REFRESH_MS = 60_000L
         /** The year's heatmap is fetched at most this often. */
-        val YEAR_EVERY: Duration = Duration.ofMinutes(10)
+        private val YEAR_EVERY: Duration = Duration.ofMinutes(10)
+        /** Goals, tasks and plans are fetched at most this often while Today is open. */
+        private val EARN_EVERY: Duration = Duration.ofMinutes(5)
+        /** Opens the running session (the live notification, the widget). */
+        const val OPEN_SESSION = "cyou.rime.telemetry.collector.OPEN_SESSION"
+        /** Opens the tasks and goals (from the plan screen). */
+        const val OPEN_TASKS = "cyou.rime.telemetry.collector.OPEN_TASKS"
     }
 
     /** Activity's answers, kept for the life of the screen so a tab switch never reloads them. */
@@ -98,6 +104,17 @@ class MainActivity : ComponentActivity() {
     private var pickingRule by mutableStateOf<Long?>(null)
     /** Edit mode on the Habits place, kept while a rule's place is picked. */
     private var habitsEditMode by mutableStateOf(false)
+
+    /** Earn actions waiting to be sent, shown at once on top of the saved state. */
+    private var earnActions by mutableStateOf<List<EarnAction>>(emptyList())
+    private var earnNotice by mutableStateOf<String?>(null)
+    /** The running session full screen. */
+    private var sessionOpen by mutableStateOf(false)
+    /** Tasks and goals, edited in place. */
+    private var tasksOpen by mutableStateOf(false)
+    private var goals by mutableStateOf<List<GoalDef>>(emptyList())
+    private var taskDefs by mutableStateOf<List<TaskDef>>(emptyList())
+    private var earnFetchedAt: Instant = Instant.EPOCH
 
     private var yearFetchedAt: Instant = Instant.EPOCH
     /** One talk with the server at a time, so a fetch never lands over an edit just sent. */
@@ -127,6 +144,7 @@ class MainActivity : ComponentActivity() {
         setContent { TelemetryTheme { App() } }
         CollectionStarter.ensureRunning(this)
         if (savedInstanceState == null && SetupActivity.needsSetup(this)) openSetup(null)
+        if (savedInstanceState == null) route(intent)
 
         // A tick from the home-screen widget shows here at once.
         lifecycleScope.launch {
@@ -151,7 +169,21 @@ class MainActivity : ComponentActivity() {
         SetupLink.apply(this, intent)
         // The widget's head opens Today.
         if (intent.action == HabitWidgets.OPEN_TODAY) place = Place.TODAY
+        route(intent)
         if (SetupActivity.needsSetup(this)) openSetup(null)
+    }
+
+    private fun route(intent: Intent?) {
+        when (intent?.action) {
+            OPEN_SESSION -> {
+                place = Place.TODAY
+                sessionOpen = true
+            }
+            OPEN_TASKS -> {
+                place = Place.TODAY
+                tasksOpen = true
+            }
+        }
     }
 
     /** Reads the saved answers and the queues again; what has not changed comes from memory. */
@@ -160,6 +192,11 @@ class MainActivity : ComponentActivity() {
         savedAt = NowCache.read(this)?.fetchedAt
         HabitTicks.takeNotice(this)?.let { notice = it }
         HabitEdits.takeNotice(this)?.let { editNotice = it }
+        earnActions = EarnActions.queue(this).entries()
+        EarnRuntime.apply(this)
+        EarnActions.takeNotice(this)?.let { earnNotice = it }
+        goals = EarnLocal.goals(EarnCache.goals(this), earnActions).orEmpty()
+        taskDefs = EarnLocal.tasks(EarnCache.tasks(this) ?: EarnLocal.tasksFromState(Earn.parse(saved.nowJson)), earnActions).orEmpty()
     }
 
     /** Pairing, the strip, the waiting ticks, and fresh answers to save. */
@@ -176,12 +213,18 @@ class MainActivity : ComponentActivity() {
         reachable = talking.withLock { withContext(Dispatchers.IO) {
             runCatching { HabitEdits.flush(this@MainActivity) }
             runCatching { HabitTicks.flush(this@MainActivity) }
+            runCatching { EarnActions.flush(this@MainActivity) }
             // Keeps the policy the block screen reads fresh while the app is open.
             val fresh = runCatching { NowCache.refresh(this@MainActivity) }.getOrNull() != null
             if (fresh) {
                 runCatching { HabitCache.refresh(this@MainActivity, HabitCache.LIST) }
                 runCatching { HabitCache.refresh(this@MainActivity, HabitCache.WEEK) }
                 if (wantYear && runCatching { HabitCache.refresh(this@MainActivity, HabitCache.YEAR) }.getOrDefault(false)) yearFetchedAt = Instant.now()
+                if (Earn.enabled(NowCache.read(this@MainActivity)?.json) && (tasksOpen || Duration.between(earnFetchedAt, Instant.now()) >= EARN_EVERY)) {
+                    val day = HomeState.day(Saved.read(this@MainActivity), Instant.now(), ZoneId.systemDefault())
+                    runCatching { EarnActions.refresh(this@MainActivity, day, runCatching { java.time.LocalDate.parse(day).plusDays(1).toString() }.getOrNull()) }
+                    earnFetchedAt = Instant.now()
+                }
             }
             // Read here, off the main thread, so reload() finds it in memory.
             runCatching { HomeMemory.read(this@MainActivity) }
@@ -238,6 +281,49 @@ class MainActivity : ComponentActivity() {
             }
             reload()
         }
+    }
+
+    /** An earn action: on the screen at once, sent when the server can be reached ([EarnRuntime]). */
+    private fun earn(record: () -> Unit) {
+        record()
+        earnNotice = null
+        reload()
+        lifecycleScope.launch {
+            // EarnRuntime sends it; the fresh state follows shortly.
+            delay(2_500)
+            reload()
+            check()
+        }
+    }
+
+    private val earnHandlers by lazy {
+        cyou.rime.telemetry.collector.ui.EarnHandlers(
+            start = { id -> earn { EarnActions.startWork(this, id) }; sessionOpen = true },
+            openWindow = { earn { EarnActions.startWindow(this) } },
+            openSession = { sessionOpen = true },
+            recovery = { item -> earn { EarnActions.recovery(this, item) } },
+            editTasks = { tasksOpen = true },
+            plan = { startActivity(PlanActivity.today(this)) },
+            review = { startActivity(PlanActivity.evening(this)) },
+        )
+    }
+
+    private val sessionHandlers by lazy {
+        cyou.rime.telemetry.collector.ui.SessionHandlers(
+            close = { sessionOpen = false },
+            done = { session -> earn { EarnActions.stop(this, session.id, done = true) } },
+            stop = { session -> earn { EarnActions.stop(this, session.id, done = false) } },
+            answer = { id, value -> earn { EarnActions.answer(this, id, value) } },
+        )
+    }
+
+    private val taskEditing by lazy {
+        cyou.rime.telemetry.collector.ui.TaskEditing(
+            addGoal = { title -> earn { EarnActions.addGoal(this, title) } },
+            changeGoal = { id, change -> earn { EarnActions.changeGoal(this, id, change) } },
+            addTask = { task -> earn { EarnActions.addTask(this, task) } },
+            changeTask = { id, change -> earn { EarnActions.changeTask(this, id, change) } },
+        )
     }
 
     private fun cancelDoor(id: Long) {
@@ -298,12 +384,28 @@ class MainActivity : ComponentActivity() {
         val zone = ZoneId.systemDefault()
         var now by remember { mutableStateOf(Instant.now()) }
         val today = remember(saved, now) { HomeState.today(saved, now, zone) }
-        // Seconds while a door waits, so its countdown moves; else every half minute.
-        LaunchedEffect(today.door != null) {
+        val earnState = remember(saved, earnActions, now) { EarnLocal.apply(Earn.parse(saved.nowJson), earnActions, now)?.takeIf { it.enabled } }
+        val running = earnState?.session != null
+        // Seconds while a door waits or a session runs, so the countdown moves; else every half minute.
+        LaunchedEffect(today.door != null, running) {
             while (true) {
-                delay(if (today.door != null) 1_000L else 30_000L)
+                delay(if (today.door != null || running) 1_000L else 30_000L)
                 now = Instant.now()
             }
+        }
+        val session = earnState?.session
+        // Once the session and its break are over, Today shows again.
+        LaunchedEffect(session == null) { if (session == null) sessionOpen = false }
+        if (sessionOpen && session != null && earnState != null) {
+            cyou.rime.telemetry.collector.ui.SessionScreen(earnState, session, earnState.question, now, sessionHandlers)
+            return
+        }
+        if (tasksOpen) {
+            Box(Modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                BackHandler { tasksOpen = false }
+                cyou.rime.telemetry.collector.ui.TasksScreen(goals, taskDefs, earnNotice, taskEditing) { tasksOpen = false }
+            }
+            return
         }
         // Back from a Settings page goes to its list (SettingsScreen); from a place, to Today.
         BackHandler(enabled = place != Place.TODAY) { place = Place.TODAY }
@@ -339,6 +441,11 @@ class MainActivity : ComponentActivity() {
                         onCancelDoor = ::cancelDoor,
                         ruleLines = remember(today, now) { ruleLines(today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
                         waiting = waiting,
+                        earn = earnState,
+                        earnHandlers = earnHandlers,
+                        earnNotice = earnNotice,
+                        eveningReview = now.atZone(zone).hour >= 18 || now.atZone(zone).hour < 4,
+                        now = now,
                     )
                     Place.HABITS -> {
                         val habitsState = remember(saved, now) { HomeState.habits(saved, now, zone) }

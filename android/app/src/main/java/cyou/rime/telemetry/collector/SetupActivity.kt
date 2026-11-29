@@ -80,6 +80,8 @@ class SetupActivity : ComponentActivity() {
             if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) done += SetupStep.BATTERY
             if (PolicyEvents.blockingEnabled(context)) done += SetupStep.BLOCKING
             if (NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)) done += SetupStep.NOTIFICATION_ACCESS
+            if (FocusMode.granted(context)) done += SetupStep.FOCUS_ACCESS
+            if (Settings.canDrawOverlays(context)) done += SetupStep.BREAK_OVERLAY
             if (preferences(context).getBoolean(KEY_STARTED, false)) done += SetupStep.START
             return done
         }
@@ -319,6 +321,11 @@ class SetupActivity : ComponentActivity() {
                     Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                 },
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+            )
+            SetupStep.FOCUS_ACCESS -> openSetting(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            SetupStep.BREAK_OVERLAY -> openSetting(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
             )
             SetupStep.START -> startCollection()
         }
