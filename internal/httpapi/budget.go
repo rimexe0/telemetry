@@ -46,6 +46,8 @@ func (s *Server) forgetBudget() {
 	s.budget.mu.Lock()
 	s.budget.loadedAt = time.Time{}
 	s.budget.mu.Unlock()
+	// Habits feed the earn day too.
+	s.forgetEarn()
 }
 
 // budgetNow is today's budget for config (labels merged) at now.
@@ -452,11 +454,39 @@ type habitInput struct {
 	Archived *bool            `json:"archived"`
 	// Rule left out stays; null removes it.
 	Rule budget.RuleField `json:"rule"`
+	// Group, goal and task (2026-11-29): left out stays, null or "" clears.
+	Group  *string   `json:"group"`
+	GoalID linkField `json:"goal_id"`
+	TaskID linkField `json:"task_id"`
+}
+
+// linkField tells a link left out from one set to null.
+type linkField struct {
+	Set   bool
+	Value int64
+}
+
+func (f *linkField) UnmarshalJSON(data []byte) error {
+	f.Set = true
+	if string(data) == "null" {
+		f.Value = 0
+		return nil
+	}
+	return json.Unmarshal(data, &f.Value)
+}
+
+func (f linkField) pointer() *int64 {
+	if !f.Set {
+		return nil
+	}
+	value := f.Value
+	return &value
 }
 
 // change is the input as a habit change.
 func (input habitInput) change(action string, id *int64) store.HabitChange {
-	change := store.HabitChange{Action: action, ID: id, Name: input.Name, Position: input.Position, Weekdays: input.Weekdays, Archived: input.Archived}
+	change := store.HabitChange{Action: action, ID: id, Name: input.Name, Position: input.Position, Weekdays: input.Weekdays, Archived: input.Archived,
+		Group: input.Group, GoalID: input.GoalID.pointer(), TaskID: input.TaskID.pointer()}
 	if input.Rule.Set {
 		change.Rule, change.ClearRule = input.Rule.Rule, input.Rule.Rule == nil
 	}

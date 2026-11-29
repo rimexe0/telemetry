@@ -67,6 +67,7 @@ import java.time.ZoneId
 /** Every setting in one grouped list, as the panel's Settings; each row shows its value and opens its page. */
 @Composable
 fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (SettingsSection) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val page = data.page
     if (page != null) {
         BackHandler { data.open(null) }
@@ -94,14 +95,16 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (Set
         val policy = data.policy.value
         val lock = data.lock.value
         Group("Blocking")
+        // With earned distractions on, the budget is not shown (docs/tasks-and-pomodoro.md).
+        val earnOn = policy?.raw?.optJSONObject("earn")?.optBoolean("enabled") == true
         Rows(
-            listOf(
-                Triple(SettingsPage.BUDGET.title, SettingsRules.budgetValue(policy, now)) { data.open(SettingsPage.BUDGET) },
+            listOfNotNull(
+                Triple(SettingsPage.BUDGET.title, SettingsRules.budgetValue(policy, now)) { data.open(SettingsPage.BUDGET) }.takeIf { !earnOn },
                 Triple(SettingsPage.TIMES.title, SettingsRules.timesValue(policy, lock)) { data.open(SettingsPage.TIMES) },
                 Triple(SettingsPage.DISTRACTIONS.title, SettingsRules.distractionsValue(policy, data.labels.value)) { data.open(SettingsPage.DISTRACTIONS) },
                 Triple(SettingsPage.LOCK.title, SettingsRules.lockValue(lock, zone)) { data.open(SettingsPage.LOCK) },
             ),
-            waiting = listOf(waiting(data.policy), waiting(data.policy) || waiting(data.lock), waiting(data.policy) || waiting(data.labels), waiting(data.lock)),
+            waiting = listOfNotNull(waiting(data.policy).takeIf { !earnOn }, waiting(data.policy) || waiting(data.lock), waiting(data.policy) || waiting(data.labels), waiting(data.lock)),
         )
         if (data.waiting.isNotEmpty()) Small("${data.waiting.joinToString(", ") { it.label }}: waiting to be sent.", Modifier.padding(top = 6.dp))
         Group("This phone")
@@ -109,6 +112,12 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, onPhone: (Set
             listOf(
                 Triple("Permissions", "") { onPhone(SettingsSection.PERMISSIONS) },
                 Triple("Notifications", "") { onPhone(SettingsSection.NOTIFICATIONS) },
+            ) + listOfNotNull(
+                // The app as a bubble over other apps (Android 11+).
+                Triple("Open as a bubble", "") { cyou.rime.telemetry.collector.Bubble.show(context) }.takeIf { cyou.rime.telemetry.collector.Bubble.available() },
+                Triple("Focus mode", if (cyou.rime.telemetry.collector.FocusMode.granted(context)) "On during pomodoros" else "Not allowed") {
+                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                },
             ),
         )
         Group("System")

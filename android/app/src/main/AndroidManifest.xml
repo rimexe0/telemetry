@@ -17,6 +17,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Pomodoros: the phone's own focus mode, the break screen without the
+         accessibility service, and the running session as a Live Update. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
@@ -99,6 +104,24 @@
                 <data android:scheme="telemetry" android:host="setup" />
             </intent-filter>
         </activity>
+        <!-- Today's plan in the morning and the evening review. Back closes it. -->
+        <activity
+            android:name=".PlanActivity"
+            android:theme="@style/AppTheme.Main"
+            android:label="Plan"
+            android:taskAffinity="cyou.rime.telemetry.collector.plan"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:exported="false" />
+        <!-- Telemetry as a bubble: the compact Today and the running session. -->
+        <activity
+            android:name=".BubbleActivity"
+            android:theme="@style/AppTheme.Main"
+            android:label="Telemetry"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:exported="false" />
         <!-- Walks from the watch app. -->
         <service
             android:name=".WatchRelayService"

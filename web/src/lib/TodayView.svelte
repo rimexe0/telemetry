@@ -1,11 +1,12 @@
 <script lang="ts">
   import { whenFresh } from './fresh';
   import { onDestroy } from 'svelte';
-  import { APIError, getDeviceNow, type DeviceNow } from './api';
+  import { APIError, getDeviceNow, getEarnToday, type DeviceNow, type EarnState } from './api';
   import { deriveNowView, type NowAction, type NowSnapshot, type NowView } from './execution';
   import { incidentText, trackingView } from './today';
   import ExecutionNow from './ExecutionNow.svelte';
   import TodayBudget from './TodayBudget.svelte';
+  import TodayEarn from './TodayEarn.svelte';
 
   // Today: the day's habits, the distraction time left, what is happening
   // right now, and any open collection problem in one quiet line. No plan
@@ -34,9 +35,26 @@
       now = Date.now();
     }
   }
+  // Earned distractions, when on, take the budget's place (docs/tasks-and-pomodoro.md).
+  let earn: EarnState | null = null;
+  let earnTicks = 0;
+  async function loadEarn() {
+    try {
+      earn = await getEarnToday();
+    } catch {
+      earn = earn?.enabled ? earn : null;
+    }
+  }
+  function earnChanged() {
+    earnTicks += 1;
+    void loadEarn();
+  }
+
   void load();
+  void loadEarn();
   whenFresh(load);
-  const reload = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000);
+  whenFresh(loadEarn);
+  const reload = setInterval(() => { if (document.visibilityState === 'visible') { void load(); void loadEarn(); } }, 30_000);
   const minute = setInterval(() => { now = Date.now(); }, 30_000);
   onDestroy(() => { clearInterval(reload); clearInterval(minute); });
 
@@ -45,9 +63,15 @@
   $: execution = snapshot ? deriveNowView(snapshot, new Date(now)) : undefined;
   $: showExecution = !!execution && execution.kind !== 'plan_your_day';
   $: planGate = execution?.kind === 'plan_your_day' && execution.planGateEnabled;
+  $: earnOn = !!earn?.enabled;
+  $: inBreak = earnOn && earn?.session?.phase === 'break';
 </script>
 
-<TodayBudget />
+{#if earn && inBreak}
+  <TodayEarn state={earn} onchange={earnChanged} />
+{:else}
+<TodayBudget showBudget={!earnOn} refreshKey={earnTicks} onticked={() => { void loadEarn(); }} />
+{#if earn && earnOn}<TodayEarn state={earn} onchange={earnChanged} />{/if}
 
 <section class="card right-now" aria-labelledby="right-now-label">
   <div class="card-head">
@@ -66,7 +90,9 @@
   {:else}
     <p class="muted small">Unknown: nothing was read from the Mac.</p>
   {/if}
-  {#if showExecution}
+  {#if earnOn}
+    <!-- The old plan's task view is not shown with earned distractions. -->
+  {:else if showExecution}
     <ExecutionNow {snapshot} {loading} {error} {onaction} {onopenplan} {onrefresh} />
   {:else if planGate}
     <p class="muted small">Blocked apps stay closed until today has a plan. <a href="#activity/plan">Plan</a></p>
@@ -77,6 +103,7 @@
 
 {#if incidents.length}
   <p class="incident small"><a href="#settings/sources">{incidentText(incidents[0])}{incidents.length > 1 ? `, and ${incidents.length - 1} more` : ''} ›</a></p>
+{/if}
 {/if}
 
 <style>

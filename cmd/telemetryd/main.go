@@ -323,9 +323,19 @@ func main() {
 	// The assistant that judges unknown things in a focus session: a command
 	// that takes the prompt as its last argument, such as "hermes --ignore-rules -z".
 	go runJudge(context, database, strings.Fields(os.Getenv("TELEMETRY_JUDGE_COMMAND")))
-	// The assistant that works out what the owner is trying to do from all
-	// activity; the judge's command unless one of its own is set.
-	go runIntents(context, database, intentCommand(os.Getenv))
+	// The assistant that guessed what the owner is trying to do every ten
+	// minutes is off: the owner found the guesses wrong too often
+	// (2026-11-29). TELEMETRY_INTENTS=on brings it back.
+	if os.Getenv("TELEMETRY_INTENTS") == "on" {
+		go runIntents(context, database, intentCommand(os.Getenv))
+	}
+	// Pomodoros and earned distractions, and the nightly label check that
+	// labels the day's distractions with the judge's command.
+	go runEarn(context, server)
+	go runLabelCheck(context, database, strings.Fields(os.Getenv("TELEMETRY_JUDGE_COMMAND")))
+	// The evening review's insight, written by the assistant that words
+	// outreach messages.
+	go runReviews(context, server, strings.Fields(os.Getenv("TELEMETRY_OUTREACH_COMPOSE_COMMAND")))
 	// The assistant writing to the owner without being asked: one command
 	// that sends its standard input, such as "hermes send -t telegram -q",
 	// and one that words the message, taking the prompt as its last argument.

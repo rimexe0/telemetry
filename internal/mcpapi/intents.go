@@ -11,7 +11,7 @@ import (
 
 const intentNotes = "These are what the system thinks the owner is trying to do, worked out every 10 minutes from everything the collectors saw " +
 	"(Mac and phone apps, sites and window titles, and coding agent threads), without asking them. They are inferences, not things the owner said: " +
-	"say \"it looks like\", and let the owner correct you. The owner does not use tasks or plans; this list is how the system knows their day. " +
+	"say \"it looks like\", and let the owner correct you. The readings stopped on 2026-11-29 (the owner found them wrong too often); this is history. For today use the today and pomodoros tools. " +
 	"Leisure and rest are listed plainly and are not failures. Times are the owner's local time."
 
 type IntentsInput struct {

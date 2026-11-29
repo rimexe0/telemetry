@@ -142,6 +142,9 @@ func New(repository store.Repository, readToken string, publicHosts ...string) (
 	}
 	if budgets, ok := repository.(store.BudgetStore); ok {
 		addBudgetTools(server, repository, budgets, time.Now)
+		if earns, ok := repository.(store.EarnStore); ok {
+			addEarnTools(server, repository, budgets, earns, time.Now)
+		}
 	}
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless:                    true,

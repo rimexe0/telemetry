@@ -212,7 +212,7 @@ func dayPlanOutput(plan *store.Plan, date time.Time, location *time.Location) Da
 func addPlanningTools(server *mcp.Server, repository store.Repository, now func() time.Time) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "task_pool",
-		Description: "The owner's tasks with next actions, priority, deadline, effort and free attributes. " + planningNotes,
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. The owner's tasks with next actions, priority, deadline, effort and free attributes. " + planningNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input TaskPoolInput) (*mcp.CallToolResult, TaskPoolOutput, error) {
 		activities, err := repository.ListActivities(ctx, store.ActivityFilter{Limit: 500})
 		if err != nil {
@@ -229,7 +229,7 @@ func addPlanningTools(server *mcp.Server, repository store.Repository, now func(
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "change_tasks",
-		Description: "Add tasks to the pool or update them (next action, status, priority, deadline, effort, details). " +
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. Add tasks to the pool or update them (next action, status, priority, deadline, effort, details). " +
 			"Right after adding a task, give it rules with change_task_rules so its time can be recognised: look up the real app, site and project names in activity_summary and coding_threads instead of asking the owner. " + approvalRule,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ChangeTasksInput) (*mcp.CallToolResult, ChangeTasksOutput, error) {
 		location, err := ownerLocation(ctx, repository)
@@ -272,7 +272,7 @@ func addPlanningTools(server *mcp.Server, repository store.Repository, now func(
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "day_plan",
-		Description: "The current plan for a day: its blocks in local time, each block's task and state. " + planningNotes,
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. The current plan for a day: its blocks in local time, each block's task and state. " + planningNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input DayPlanInput) (*mcp.CallToolResult, DayPlanOutput, error) {
 		date, location, err := planDate(ctx, repository, input.Date, now())
 		if err != nil {
@@ -290,7 +290,7 @@ func addPlanningTools(server *mcp.Server, repository store.Repository, now func(
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "plan_review",
-		Description: "The day's plan against what was recorded: for each planned block the active minutes per device, top apps and sites, minutes on distractions, coding threads and missing data, " +
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. The day's plan against what was recorded: for each planned block the active minutes per device, top apps and sites, minutes on distractions, coding threads and missing data, " +
 			"plus the time outside any block and a few plain facts about the day. " + planReviewNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input PlanReviewInput) (*mcp.CallToolResult, PlanReviewOutput, error) {
 		limit := input.Limit
@@ -342,7 +342,7 @@ func addPlanningTools(server *mcp.Server, repository store.Repository, now func(
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "set_day_plan",
-		Description: "Write a day's whole plan as time blocks; it replaces the current version and earlier versions are kept. " + approvalRule,
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. Write a day's whole plan as time blocks; it replaces the current version and earlier versions are kept. " + approvalRule,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SetDayPlanInput) (*mcp.CallToolResult, SetDayPlanOutput, error) {
 		date, location, err := planDate(ctx, repository, input.Date, now())
 		if err != nil {

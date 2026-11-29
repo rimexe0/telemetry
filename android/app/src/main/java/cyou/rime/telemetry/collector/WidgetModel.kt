@@ -33,7 +33,14 @@ data class WidgetState(
     val saved: String?,
     /** Nothing was saved on the phone yet: grey rows where the habits go, with no words. */
     val placeholder: Boolean = false,
+    /** Today's tasks with their levels, while earned distractions are on. */
+    val tasks: List<WidgetTask> = emptyList(),
+    /** The running session: "Japanese · until 14:25", "Break · until 14:30". */
+    val session: String? = null,
 )
+
+/** One task of the widget: its level bar as 18 small cells and what the next unlock takes. */
+data class WidgetTask(val id: Long, val title: String, val filled: Int, val next: String, val done: Boolean)
 
 /**
  * The widget's words and rows, worked out as Today works them out
@@ -44,14 +51,17 @@ object WidgetModel {
     /** The collection cycle refreshes the saved copy every few minutes; older than this it says when it is from. */
     val STALE_AFTER: Duration = Duration.ofMinutes(15)
 
-    fun state(saved: Saved, savedAt: Instant?, now: Instant, zone: ZoneId, latest: RuleFix? = null): WidgetState {
+    fun state(saved: Saved, savedAt: Instant?, now: Instant, zone: ZoneId, latest: RuleFix? = null, earn: EarnState? = null): WidgetState {
         val today = HomeState.today(saved, now, zone)
         val lines = ruleLines(today.habits, latest, now, zone)
         val habits = today.habits
-        val budget = today.budget
-        val worthShown = budget?.enabled != false
+        // With earned distractions on, the budget is not shown.
+        val budget = today.budget.takeIf { earn == null }
+        val worthShown = budget?.enabled != false && earn == null
         return WidgetState(
-            header = header(habits, budget),
+            tasks = earn?.tasks.orEmpty().map { WidgetTask(it.id, it.title, Math.round(EarnText.levelShare(it) * 18), EarnText.nextUnlock(it, earn!!.settings), it.done) },
+            session = earn?.session?.let { session(earn, it, zone) },
+            header = if (earn != null) earnHeader(earn) else header(habits, budget),
             // A ticked habit leaves the list; it is unticked in the app
             // (owner 2026-11-26).
             rows = habits?.filter { !it.done }?.map {
@@ -76,6 +86,25 @@ object WidgetModel {
         val parts = mutableListOf(if (habits.isNullOrEmpty()) "Habits" else "Habits ${habits.count { it.done }} of ${habits.size}")
         if (budget != null && budget.enabled) parts += "${BudgetText.minutes(budget.left)} left"
         return parts.joinToString(" · ")
+    }
+
+    /** "Tasks 1 of 3 · 8 min ready", or free time. */
+    fun earnHeader(earn: EarnState): String {
+        val parts = mutableListOf(if (earn.tasks.isEmpty()) "Tasks" else "Tasks ${earn.tasks.count { it.done }} of ${earn.tasks.size}")
+        parts += if (earn.free) "free until bedtime" else EarnText.bank(earn.bank).replaceFirstChar { it.lowercase() }
+        return parts.joinToString(" · ")
+    }
+
+    /** The running session in words with its end as a clock time, so it needs no redrawing each minute. */
+    fun session(earn: EarnState, session: EarnSession, zone: ZoneId): String {
+        val task = EarnText.taskTitle(earn, session.taskId)
+        val (what, end) = when {
+            session.resting -> "Break" to session.breakEnd
+            session.working -> task.ifBlank { "Pomodoro" } to session.workEnd
+            session.kind == "free" -> "Free time" to session.workEnd
+            else -> "Open" to session.workEnd
+        }
+        return if (end != null) "$what · until ${BudgetText.clock(end, zone)}" else what
     }
 
     /** "saved 14:20", with the date when it was another day; null while the copy is fresh. */

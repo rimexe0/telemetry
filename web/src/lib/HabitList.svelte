@@ -1,6 +1,7 @@
 <script lang="ts">
   import { whenFresh } from './fresh';
-  import { createHabit, listHabits, updateHabit, type Habit, type HabitChange } from './api';
+  import { createHabit, listGoals, listHabits, listTasks, updateHabit, type Goal, type Habit, type HabitChange, type Task } from './api';
+  import { habitGroups } from './earn';
   import { moveHabit, normalizeWeekdays, ruleText, sortHabits, weekdays, weekdaysText } from './habits';
 
   // The owner's own habits: nothing is seeded. Archiving keeps the history.
@@ -14,6 +15,17 @@
   let editing = 0;
   let draftName = '';
   let draftDays: number[] = [];
+  let draftGoal = '';
+  let draftTask = '';
+  let draftGroup = '';
+  // Goals and tasks a habit can belong to; without them the fields stay out.
+  let goals: Goal[] = [];
+  let tasks: Task[] = [];
+  void listGoals().then(rows => { goals = rows.filter(row => !row.archived); }).catch(() => undefined);
+  void listTasks().then(rows => { tasks = rows.filter(row => !row.archived); }).catch(() => undefined);
+  $: groups = habitGroups(habits);
+  const titleOf = (rows: { id: number; title: string }[], id: number | null | undefined) => rows.find(row => row.id === id)?.title ?? '';
+  $: belongs = (habit: Habit) => [titleOf(goals, habit.goal_id), titleOf(tasks, habit.task_id), habit.group?.trim() ?? ''].filter(Boolean).join(' · ');
 
   $: ({ active, archived } = sortHabits(habits));
   void load();
@@ -55,6 +67,9 @@
     draftName = habit.name;
     const days = normalizeWeekdays(habit.weekdays ?? []);
     draftDays = days.length ? days : weekdays.map(item => item.day);
+    draftGoal = habit.goal_id ? String(habit.goal_id) : '';
+    draftTask = habit.task_id ? String(habit.task_id) : '';
+    draftGroup = habit.group ?? '';
   }
 
   const save = (habit: Habit) => act(async () => {
@@ -62,6 +77,11 @@
     if (draftName.trim() && draftName.trim() !== habit.name) change.name = draftName.trim();
     const days = normalizeWeekdays(draftDays);
     if (JSON.stringify(days) !== JSON.stringify(normalizeWeekdays(habit.weekdays ?? []))) change.weekdays = days;
+    const goal = draftGoal ? Number(draftGoal) : null;
+    if (goal !== (habit.goal_id ?? null)) change.goal_id = goal;
+    const task = draftTask ? Number(draftTask) : null;
+    if (task !== (habit.task_id ?? null)) change.task_id = task;
+    if (draftGroup.trim() !== (habit.group ?? '').trim()) change.group = draftGroup.trim() || null;
     if (Object.keys(change).length) await updateHabit(habit.id, change);
     editing = 0;
   });
@@ -99,6 +119,14 @@
                   <label title={item.long}><input type="checkbox" bind:group={draftDays} value={item.day} /> {item.short}</label>
                 {/each}
               </fieldset>
+              {#if goals.length}
+                <select aria-label="Goal" bind:value={draftGoal}><option value="">No goal</option>{#each goals as goal (goal.id)}<option value={String(goal.id)}>{goal.title}</option>{/each}</select>
+              {/if}
+              {#if tasks.length}
+                <select aria-label="Task it feeds" bind:value={draftTask}><option value="">No task</option>{#each tasks as task (task.id)}<option value={String(task.id)}>{task.title}</option>{/each}</select>
+              {/if}
+              <input class="group" placeholder="Group" maxlength="60" list="habit-groups" aria-label="Group" bind:value={draftGroup} />
+              <datalist id="habit-groups">{#each groups as group}<option value={group}></option>{/each}</datalist>
               <button disabled={busy || !draftName.trim()}>Save</button>
               <button type="button" class="quiet-button" on:click={() => { editing = 0; }}>Cancel</button>
               <span class="muted small">All days or none means every day.</span>
@@ -107,6 +135,7 @@
           {:else}
             <span class="name">{habit.name}</span>
             <span class="muted small">{weekdaysText(habit.weekdays)}</span>
+            {#if belongs(habit)}<span class="muted small">{belongs(habit)}</span>{/if}
             {#if ruleText(habit.rule)}<span class="muted small rule">Rule: {ruleText(habit.rule)} · set on the phone</span>{/if}
             <span class="buttons">
               <button class="quiet-button" disabled={busy || index === 0} aria-label="Move {habit.name} up" on:click={() => move(habit, -1)}>↑</button>
@@ -148,6 +177,7 @@
   .rule { flex-basis: 100%; order: 1; overflow-wrap: anywhere; }
   .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
   .edit { flex: 1; }
+  .group { width: 9em; }
   .days { border: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; }
   .days label { align-items: center; display: flex; font-size: .78rem; gap: 4px; }
   details { margin-top: 8px; }

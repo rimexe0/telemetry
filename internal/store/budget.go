@@ -74,15 +74,20 @@ type HabitChange struct {
 	// Rule sets the habit's rule; ClearRule removes it.
 	Rule      *budget.HabitRule `json:"rule,omitempty"`
 	ClearRule bool              `json:"clear_rule,omitempty"`
+	// Group names the habit's group ("" leaves none); GoalID and TaskID tie
+	// it to a goal and a task, 0 clears them.
+	Group  *string `json:"group,omitempty"`
+	GoalID *int64  `json:"goal_id,omitempty"`
+	TaskID *int64  `json:"task_id,omitempty"`
 }
 
-const habitColumns = `id, name, position, weekdays, created_at, archived_at, rule`
+const habitColumns = `id, name, position, weekdays, created_at, archived_at, rule, group_name, goal_id, task_id`
 
 func scanHabit(row pgx.Row) (budget.Habit, error) {
 	var habit budget.Habit
 	var weekdays []int16
 	var rule []byte
-	err := row.Scan(&habit.ID, &habit.Name, &habit.Position, &weekdays, &habit.CreatedAt, &habit.ArchivedAt, &rule)
+	err := row.Scan(&habit.ID, &habit.Name, &habit.Position, &weekdays, &habit.CreatedAt, &habit.ArchivedAt, &rule, &habit.Group, &habit.GoalID, &habit.TaskID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return habit, ErrNotFound
 	}
@@ -130,6 +135,40 @@ func changedRule(change HabitChange, before *budget.HabitRule, i int) (*budget.H
 		return &rule, nil
 	}
 	return before, nil
+}
+
+// applyHabitLinks sets the group, goal and task a change names.
+func applyHabitLinks(change HabitChange, habit *budget.Habit, i int) error {
+	if change.Group != nil {
+		group := strings.TrimSpace(*change.Group)
+		if len([]rune(group)) > 80 {
+			return fmt.Errorf("%w: change %d: a group name is at most 80 characters", ErrInvalidAgentChange, i+1)
+		}
+		habit.Group = group
+	}
+	link := func(value *int64, target **int64) {
+		if value == nil {
+			return
+		}
+		if *value <= 0 {
+			*target = nil
+			return
+		}
+		id := *value
+		*target = &id
+	}
+	link(change.GoalID, &habit.GoalID)
+	link(change.TaskID, &habit.TaskID)
+	return nil
+}
+
+func linkUndo(value *int64) *int64 {
+	zero := int64(0)
+	if value == nil {
+		return &zero
+	}
+	id := *value
+	return &id
 }
 
 func weekdaysColumn(days budget.Weekdays) []int16 {
@@ -193,8 +232,12 @@ func applyHabitsTx(ctx context.Context, tx pgx.Tx, changes []HabitChange) ([]bud
 			if err != nil {
 				return nil, nil, err
 			}
-			habit, err := scanHabit(tx.QueryRow(ctx, `INSERT INTO habits (name, position, weekdays, rule) VALUES ($1, $2, $3, $4::jsonb) RETURNING `+habitColumns,
-				name, position, weekdaysColumn(weekdays), ruleValue))
+			links := budget.Habit{}
+			if err := applyHabitLinks(change, &links, i); err != nil {
+				return nil, nil, err
+			}
+			habit, err := scanHabit(tx.QueryRow(ctx, `INSERT INTO habits (name, position, weekdays, rule, group_name, goal_id, task_id) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7) RETURNING `+habitColumns,
+				name, position, weekdaysColumn(weekdays), ruleValue, links.Group, links.GoalID, links.TaskID))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -240,13 +283,20 @@ func applyHabitsTx(ctx context.Context, tx pgx.Tx, changes []HabitChange) ([]bud
 			if err != nil {
 				return nil, nil, err
 			}
-			habit, err := scanHabit(tx.QueryRow(ctx, `UPDATE habits SET name = $2, position = $3, weekdays = $4, archived_at = $5, rule = $6::jsonb, updated_at = now()
-				WHERE id = $1 RETURNING `+habitColumns, before.ID, after.Name, after.Position, weekdaysColumn(after.Weekdays), after.ArchivedAt, ruleValue))
+			if err := applyHabitLinks(change, &after, i); err != nil {
+				return nil, nil, err
+			}
+			habit, err := scanHabit(tx.QueryRow(ctx, `UPDATE habits SET name = $2, position = $3, weekdays = $4, archived_at = $5, rule = $6::jsonb,
+				group_name = $7, goal_id = $8, task_id = $9, updated_at = now()
+				WHERE id = $1 RETURNING `+habitColumns, before.ID, after.Name, after.Position, weekdaysColumn(after.Weekdays), after.ArchivedAt, ruleValue,
+				after.Group, after.GoalID, after.TaskID))
 			if err != nil {
 				return nil, nil, err
 			}
 			name, position, weekdays, archived := before.Name, before.Position, append(budget.Weekdays{}, before.Weekdays...), before.ArchivedAt != nil
-			undo := HabitChange{Action: "update", ID: &habit.ID, Name: &name, Position: &position, Weekdays: &weekdays, Archived: &archived}
+			group := before.Group
+			undo := HabitChange{Action: "update", ID: &habit.ID, Name: &name, Position: &position, Weekdays: &weekdays, Archived: &archived,
+				Group: &group, GoalID: linkUndo(before.GoalID), TaskID: linkUndo(before.TaskID)}
 			if before.Rule != nil {
 				undo.Rule = before.Rule
 			} else {

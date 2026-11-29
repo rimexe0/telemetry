@@ -17,6 +17,8 @@ enum class NoticeKind(val title: String, val detail: String, val defaultOn: Bool
     COMPUTER_PROBLEMS("Other collection problems on a computer", "Such as a computer that went quiet or can't read window titles.", false),
     TASKS("Tasks", "When a coding agent waits for you, and the day's tasks in the morning.", false),
     // The owner asked to be asked to go out in the morning (2026-11-26).
+    // The owner asked for the running pomodoro as a Live Update (2026-11-29).
+    SESSION("The running pomodoro or break", "An ongoing notification with the time left while one runs.", true),
     HABIT_PLACES("A habit's place in the morning", "Once a day when a place habit's window opens and it isn't done: how far the place is.", true),
 }
 

@@ -16,6 +16,8 @@
   export let refreshKey = 0;
   /** Called after a tick or untick, so other views can load again. */
   export let onticked: () => void = () => {};
+  /** Off when distractions are earned with tasks: the budget card is left out. */
+  export let showBudget = true;
 
   let state: BudgetState | null = null;
   let heatmap: Heatmap | null = null;
@@ -110,7 +112,7 @@
             <input type="checkbox" checked={habit.done} disabled={busyHabit !== 0}
               on:change={(event) => toggle(habit.id, event.currentTarget.checked)} />
             <span class="name">{habit.name}</span>
-            {#if state.enabled && habitWorth(habit.value)}
+            {#if showBudget && state.enabled && habitWorth(habit.value)}
               <span class="worth small" title={habit.done ? `Earned ${formatBudgetMinutes(habit.value)} of distraction time today` : `Worth ${formatBudgetMinutes(habit.value)} of distraction time today`}>{habitWorth(habit.value)}</span>
             {/if}
           </label>
@@ -122,6 +124,7 @@
   {#if tickError}<p class="error" role="alert">{tickError}</p>{/if}
 </section>
 
+{#if showBudget}
 <section class="card budget-card" aria-labelledby="budget-label">
   <div class="card-head">
     <h2 id="budget-label" class="card-label">Distraction time</h2>
@@ -157,7 +160,7 @@
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
-
+{/if}
 
 <style>
   .left { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 8px; }

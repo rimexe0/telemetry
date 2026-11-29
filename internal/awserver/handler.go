@@ -62,6 +62,19 @@ type Handler struct {
 	// with this computer's credentials, which the extension never holds. It
 	// returns the server's status and JSON body.
 	Device func(ctx context.Context, path string, body []byte) (int, []byte)
+	// Now, when set, returns the last decision answer as the server sent
+	// it and when it was fetched, for the menu bar app, which follows its
+	// timeline offline.
+	Now func() ([]byte, time.Time)
+	// Earn, when set, makes one of the menu bar app's task and session
+	// calls (path is after /v1/) with this computer's credentials.
+	Earn func(ctx context.Context, method, path string, body []byte) (int, []byte)
+	// Prompt and AnswerPrompt, when set, hand the collector's notices to
+	// the menu bar app and take back the button pressed.
+	Prompt       func() any
+	AnswerPrompt func(id int64, choice int) bool
+	// Backdate, when set, offers an earlier start of the running session.
+	Backdate func() any
 }
 
 // ExtensionID is the packed Telemetry extension's ID, fixed by the key the
@@ -181,6 +194,9 @@ func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		writer.WriteHeader(status)
 		writer.Write(reply)
+		return
+	}
+	if h.menuBar(writer, request) {
 		return
 	}
 	if request.URL.Path == "/api/telemetry/extension.xml" && request.Method == http.MethodGet && h.ExtensionPackage != nil {
@@ -444,4 +460,62 @@ func (h Handler) extensionUpdate(writer http.ResponseWriter) {
   </app>
 </gupdate>
 `, ExtensionID, html.EscapeString(version))
+}
+
+// menuBar serves the menu bar app's calls and reports whether it did.
+func (h Handler) menuBar(writer http.ResponseWriter, request *http.Request) bool {
+	path := request.URL.Path
+	switch {
+	case path == "/api/telemetry/now" && request.Method == http.MethodGet && h.Now != nil:
+		body, fetched := h.Now()
+		reply := struct {
+			FetchedAt *time.Time      `json:"fetched_at"`
+			Now       json.RawMessage `json:"now"`
+		}{Now: json.RawMessage("null")}
+		if len(body) > 0 && json.Valid(body) {
+			reply.Now = body
+		}
+		if !fetched.IsZero() {
+			reply.FetchedAt = &fetched
+		}
+		writeJSON(writer, http.StatusOK, reply)
+		return true
+	case strings.HasPrefix(path, "/api/telemetry/v1/") && h.Earn != nil:
+		call := strings.TrimPrefix(path, "/api/telemetry/v1/")
+		if request.URL.RawQuery != "" {
+			call += "?" + request.URL.RawQuery
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, 16<<10))
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "request body too large")
+			return true
+		}
+		status, reply := h.Earn(request.Context(), request.Method, call, body)
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(status)
+		writer.Write(reply)
+		return true
+	case path == "/api/telemetry/prompt" && request.Method == http.MethodGet && h.Prompt != nil:
+		writeJSON(writer, http.StatusOK, map[string]any{"prompt": h.Prompt()})
+		return true
+	case strings.HasPrefix(path, "/api/telemetry/prompt/") && request.Method == http.MethodPost && h.AnswerPrompt != nil:
+		id, err := strconv.ParseInt(strings.TrimPrefix(path, "/api/telemetry/prompt/"), 10, 64)
+		var input struct {
+			Choice int `json:"choice"`
+		}
+		if err != nil || json.NewDecoder(http.MaxBytesReader(writer, request.Body, 1<<10)).Decode(&input) != nil {
+			writeError(writer, http.StatusBadRequest, "body must be {choice}")
+			return true
+		}
+		if !h.AnswerPrompt(id, input.Choice) {
+			writeError(writer, http.StatusNotFound, "that notice is gone")
+			return true
+		}
+		writer.WriteHeader(http.StatusNoContent)
+		return true
+	case path == "/api/telemetry/backdate" && request.Method == http.MethodGet && h.Backdate != nil:
+		writeJSON(writer, http.StatusOK, map[string]any{"hint": h.Backdate()})
+		return true
+	}
+	return false
 }

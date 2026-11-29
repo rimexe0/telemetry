@@ -88,6 +88,13 @@ type Blocker struct {
 	// distractions are the sites the timeline closes outside distraction
 	// times, for the extension's counter.
 	distractions []string
+	// raw is the answer in use as the server sent it, for the menu bar app.
+	raw []byte
+	// seen is what was in front lately, and lastSite the site the browser
+	// extension last asked about, for offering an earlier session start.
+	seen     seenLog
+	lastSite string
+	targets  taskTargets
 }
 
 const (
@@ -262,6 +269,7 @@ func (b *Blocker) refresh(ctx context.Context, host Host) {
 		return
 	}
 	b.apply(ctx, host, body)
+	b.refreshTargets(ctx, time.Now())
 }
 
 // apply takes a fresh answer into use.
@@ -365,7 +373,7 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.timeline, b.fingerprint = now.Timeline, now.Fingerprint
+	b.timeline, b.fingerprint, b.raw = now.Timeline, now.Fingerprint, append([]byte{}, body...)
 	b.loadBudget(now.Budget)
 	b.learnDistractions(now.Timeline)
 	if !fetchedAt.IsZero() {
@@ -377,7 +385,12 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 func (b *Blocker) enforce(ctx context.Context, host Host, window desktop.Window, now time.Time) {
 	b.mu.Lock()
 	decision := DecisionAt(b.timeline, now)
+	front := window.App
+	if _, browser := extensionBrowsers[window.BundleID]; (browser || otherBrowsers[window.BundleID] != "") && b.lastSite != "" {
+		front = b.lastSite
+	}
 	b.mu.Unlock()
+	b.seen.add(now, front)
 	if window.BundleID == ownBundleID {
 		return
 	}
@@ -441,6 +454,7 @@ func (b *Blocker) alwaysOpen(host string) bool {
 func (b *Blocker) SiteDecision(host, address string) awserver.SiteDecision {
 	b.mu.Lock()
 	decision := DecisionAt(b.timeline, time.Now())
+	b.lastSite = host
 	b.mu.Unlock()
 	result := awserver.SiteDecision{Host: host}
 	if decision == nil || b.alwaysOpen(host) {

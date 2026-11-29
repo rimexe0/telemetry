@@ -87,6 +87,8 @@ class TelemetryAccessibilityService : AccessibilityService() {
         }
         // Android reconnects this service after updates and reboots.
         CollectionStarter.ensureRunning(this)
+        // A break running now moves onto this service's overlay.
+        EarnRuntime.apply(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -99,7 +101,17 @@ class TelemetryAccessibilityService : AccessibilityService() {
         // Keyboards, popups and toasts are not full screen; the app is still
         // underneath them. This app's own overlays are not an app in front.
         val ownOverlay = pkg == packageName && event.className?.toString()?.endsWith("Activity") != true
-        if (event.isFullScreen && !ownOverlay) foreground = pkg
+        if (event.isFullScreen && !ownOverlay) {
+            foreground = pkg
+            BreakScreen.foreground(this, pkg)
+        }
+        // A break: the break screen covers everything instead of the block screen.
+        if (decision?.rest == true || BreakScreen.showing) {
+            removeOverlay()
+            removeCorner()
+            if (!BreakScreen.showing) EarnRuntime.apply(this)
+            return
+        }
         if (!BlockPolicy.shouldBlock(decision, pkg, systemSafe)) {
             if (pkg != packageName && event.isFullScreen) removeOverlay()
             refreshCorner()
@@ -137,7 +149,8 @@ class TelemetryAccessibilityService : AccessibilityService() {
     private fun budget(): BudgetView? {
         val json = entry()?.second ?: return null
         cachedBudget?.takeIf { it.first === json }?.let { return it.second }
-        return Budget.parse(json)?.takeIf { it.enabled }.also { cachedBudget = json to it }
+        // With earned distractions on, the budget, its door and counter are not shown.
+        return Budget.parse(json)?.takeIf { it.enabled && !Earn.enabled(json) }.also { cachedBudget = json to it }
     }
 
     override fun onInterrupt() = removeAll()
@@ -217,6 +230,16 @@ class TelemetryAccessibilityService : AccessibilityService() {
         text("This app is closed right now.", 16f, bottom = pad / 2)
         val door = budget?.door
         when {
+            budget == null && Earn.enabled(entry()?.second) -> {
+                // Distractions are earned by the work; there is no way around it here.
+                val earn = EarnLocal.apply(Earn.parse(entry()?.second), EarnActions.queue(this).entries(), now)
+                if (earn != null) {
+                    EarnText.gate(earn.gate, earn.dead)?.let { text(it, 18f, bright) }
+                    if (earn.gate.met && earn.bank.total >= 0.5) text(EarnText.bank(earn.bank) + ". Open it from Telemetry.", 18f, bright)
+                    earn.tasks.firstOrNull { !it.done }?.let { text("${it.title}: ${EarnText.nextUnlock(it, earn.settings)}", 16f) }
+                }
+                button("Go back", ::goHome)
+            }
             budget == null -> {
                 button("Go back", ::goHome)
                 // With the budget off nothing changes: the emergency unlock stays.
@@ -421,7 +444,8 @@ class TelemetryAccessibilityService : AccessibilityService() {
 
     /** Shows the notice unless it is up already. Safe from any thread. */
     fun askGrayscale(surcharge: Double?) {
-        main.post { if (notice == null) showNotice(surcharge) }
+        // Nothing appears in a break.
+        main.post { if (notice == null && !BreakScreen.showing) showNotice(surcharge) }
     }
 
     fun dismissGrayscaleNotice() {

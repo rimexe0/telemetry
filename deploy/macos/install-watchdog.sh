@@ -13,7 +13,10 @@ set -euo pipefail
 [[ $EUID -eq 0 && -n "${SUDO_UID:-}" ]] || { echo "run with sudo from the owner's account" >&2; exit 1; }
 here="${0:A:h}"
 owner_home=$(dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory | awk '{print $2}')
-app="$owner_home/Applications/Telemetry Desktop.app/Contents/MacOS/telemetry-desktop"
+# The collector itself: the app's helper since the menu bar app, before it
+# the app's own program.
+app="$owner_home/Applications/Telemetry Desktop.app/Contents/Helpers/telemetry-desktop"
+[[ -x "$app" ]] || app="$owner_home/Applications/Telemetry Desktop.app/Contents/MacOS/telemetry-desktop"
 job="$owner_home/Library/LaunchAgents/com.rime.telemetry.desktop.plist"
 label="com.rime.telemetry.watchdog"
 [[ -x "$app" && -f "$job" ]] || { echo "install the collector first (deploy/macos/install-desktop.sh)" >&2; exit 1; }

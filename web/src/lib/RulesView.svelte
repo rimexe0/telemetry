@@ -5,6 +5,7 @@
   import ActivityLabels from './ActivityLabels.svelte';
   import BlockedApps from './BlockedApps.svelte';
   import BudgetRules from './BudgetRules.svelte';
+  import EarnSettings from './EarnSettings.svelte';
   import ContextRules from './ContextRules.svelte';
   import MorningCode from './MorningCode.svelte';
   import SettingsLock from './SettingsLock.svelte';
@@ -13,11 +14,13 @@
   export let planningSettings: PlanningSettings | undefined;
   export let onupdatesettings: (enabled: boolean) => Promise<void> = async () => {};
   export let onleave: () => void = () => {};
+  /** With earned distractions on, the old plan's setting is not shown. */
+  export let earnEnabled = false;
   /**
    * Which settings page this is: the budget, the times (bedtime, the morning
    * code, the day without a plan), what counts as a distraction, or the lock.
    */
-  export let part: 'budget' | 'times' | 'distractions' | 'lock' = 'budget';
+  export let part: 'earn' | 'budget' | 'times' | 'distractions' | 'lock' = 'budget';
 
   // While the settings lock holds, the rules are not shown at all: only the
   // PIN, entered by the person who holds it (owner request 2026-10-31). The
@@ -86,11 +89,14 @@
 {:else}
 <div class="rules">
   {#if unlockedUntil}<p class="unlocked" role="status">Unlocked with the PIN until {clock(unlockedUntil)}. Changes made now apply at once.</p>{/if}
-  {#if part === 'budget'}
+  {#if part === 'earn'}
+    <div class="card"><EarnSettings /></div>
+  {:else if part === 'budget'}
     <div class="card"><BudgetRules /></div>
   {:else if part === 'times'}
     <div class="card"><SettingsLock part="bedtime" /></div>
     <div class="card"><MorningCode /></div>
+    {#if !earnEnabled}
     <div class="card">
       <section aria-labelledby="no-plan-heading">
         <h3 id="no-plan-heading">When the day has no plan</h3>
@@ -100,6 +106,7 @@
         {#if gateError}<p class="error" role="alert">{gateError}</p>{/if}
       </section>
     </div>
+    {/if}
     <p class="muted small">Distraction times themselves are set through the assistant.</p>
   {:else if part === 'distractions'}
     <div class="card"><BlockedApps /></div>

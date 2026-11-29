@@ -25,8 +25,8 @@ const (
 	maxChoices   = 6
 )
 
-// Tracker tells the owner, at this computer, which task the system thinks
-// they are on, and lets them say when that is wrong. Outside a focus session
+// Tracker tells the owner, at this computer, when it is their turn on a
+// task, and in a focus session when they left it. Outside a focus session
 // it does not ask what they are doing: they do several things at once, and
 // what is on screen is named by the server from its own records. It says
 // when a task's agent has stopped and it is their turn, and once more if it
@@ -36,6 +36,9 @@ const (
 // In a focus session it says when they have left the task, and asks whether
 // something it does not know is part of it. Every notice states a fact and
 // the way forward. Nothing here depends on the owner remembering anything.
+// The day's greeting and "Tracking: <task>" with its "What is this part
+// of?" card were removed on 2026-11-29: on the Mac, notices live in the
+// menu bar only, and the day's tasks are its panel.
 type Tracker struct {
 	Credentials *Credentials
 	HTTP        *http.Client
@@ -48,10 +51,8 @@ type Tracker struct {
 	// Prompt shows a notice and returns the option chosen, or -1.
 	Prompt func(title, detail string, options []string, timeout time.Duration) int
 
-	mu      sync.Mutex
-	busy    bool
-	told    int64
-	greeted string
+	mu   sync.Mutex
+	busy bool
 	// Per focus session: what was asked about, and the last reminder.
 	session  time.Time
 	asked    map[string]bool
@@ -79,16 +80,10 @@ func (t *Tracker) Status() map[string]any {
 	return status
 }
 
-const trackerGreeted = "tracker:greeted"
-
-// Run only waits: the blocker hands over each answer it fetches. It restores
-// the day already greeted, so a restart does not repeat the day's greeting.
+// Run only waits: the blocker hands over each answer it fetches.
 func (t *Tracker) Run(ctx context.Context, host Host) error {
 	t.mu.Lock()
 	t.host = &host
-	if day, ok, err := host.Queue.LoadCursor(ctx, trackerGreeted); err == nil && ok {
-		t.greeted = day
-	}
 	t.mu.Unlock()
 	<-ctx.Done()
 	return nil
@@ -119,14 +114,6 @@ func (t *Tracker) record(next notice, options []string, choice int) {
 	if observation.Normalize() == nil {
 		host.Queue.Enqueue(context.Background(), observation, now)
 	}
-	if next.kind == "greet" {
-		host.Queue.SaveCursor(context.Background(), trackerGreeted, now.Local().Format("2006-01-02"), now)
-	}
-}
-
-type taskRef struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
 }
 
 type focusNow struct {
@@ -148,7 +135,6 @@ type turnRef struct {
 
 type trackingNow struct {
 	Tracking trackingState `json:"tracking"`
-	Tasks    []taskRef     `json:"tasks"`
 }
 
 type trackingState struct {
@@ -166,25 +152,20 @@ type trackingState struct {
 
 // notice is what to show the owner now, if anything.
 type notice struct {
-	// kind is "greet" (the day's tasks), "tell" (a recognised task), "turn"
-	// (a task's agent stopped, or is still waiting), "back" (left the focus
-	// task) or "ask" (is this part of the focus task?).
-	kind    string
-	title   string
-	detail  string
-	options []taskRef
-	focus   *focusNow
-	// context and learn are what is on screen and what an answer about it
-	// would be remembered as; task is the task a "tell" named.
+	// kind is "turn" (a task's agent stopped, or is still waiting), "back"
+	// (left the focus task) or "ask" (is this part of the focus task?).
+	kind   string
+	title  string
+	detail string
+	focus  *focusNow
+	// context is what is on screen; task is the focus task.
 	context string
-	learn   string
 	task    int64
 }
 
 // decide picks at most one notice and remembers that it was given, so each
-// comes once: the day's tasks at the first sit-down, a task when it is first
-// recognised, a question per unknown thing in a focus session, and a
-// reminder when the owner has left the focus task.
+// comes once: an agent's stop, a question per unknown thing in a focus
+// session, and a reminder when the owner has left the focus task.
 func (t *Tracker) decide(now trackingNow, at time.Time) *notice {
 	tracking := now.Tracking
 	if tracking.State == "" || tracking.State == "away" || t.Notices == NoticesOff {
@@ -195,14 +176,6 @@ func (t *Tracker) decide(now trackingNow, at time.Time) *notice {
 	}
 	if t.Notices != NoticesAll && tracking.Focus == nil {
 		return nil
-	}
-	if day := at.Format("2006-01-02"); t.greeted != day && len(now.Tasks) > 0 && tracking.Focus == nil {
-		t.greeted = day
-		titles := []string{}
-		for _, task := range now.Tasks {
-			titles = append(titles, task.Title)
-		}
-		return &notice{kind: "greet", title: "Today", detail: strings.Join(titles, " · "), options: now.Tasks}
 	}
 	if focus := tracking.Focus; focus != nil {
 		if !focus.Since.Equal(t.session) {
@@ -226,15 +199,7 @@ func (t *Tracker) decide(now trackingNow, at time.Time) *notice {
 		}
 		return nil
 	}
-	if stopped := t.stopped(tracking, at); stopped != nil {
-		return stopped
-	}
-	if tracking.State == "task" && tracking.TaskID != nil && *tracking.TaskID != t.told {
-		t.told = *tracking.TaskID
-		return &notice{kind: "tell", title: "Tracking: " + tracking.Task, detail: tracking.Context, options: now.Tasks,
-			context: tracking.Context, learn: tracking.LearnContext, task: *tracking.TaskID}
-	}
-	return t.stillWaiting(tracking, at)
+	return t.turn(tracking, at)
 }
 
 // turn is the notice, if any, that a task's agent has stopped.
@@ -336,24 +301,6 @@ func (t *Tracker) present(next notice, options []string, timeout time.Duration) 
 func (t *Tracker) show(next notice, onScreen string) {
 	var err error
 	switch next.kind {
-	case "greet":
-		// Each task can be started as a focus session from here; "OK" just closes.
-		options := next.options
-		if len(options) > maxChoices {
-			options = options[:maxChoices]
-		}
-		titles := []string{}
-		for _, option := range options {
-			titles = append(titles, "Focus: "+option.Title)
-		}
-		if choice := t.present(next, append(titles, "OK"), 30*time.Second); choice >= 0 && choice < len(options) {
-			err = t.post("/v1/device/focus", map[string]any{"action": "start", "task_id": options[choice].ID})
-		}
-	case "tell":
-		// "Wrong" lets the owner say what it is; no answer means it was right.
-		if t.present(next, []string{"Wrong"}, 8*time.Second) == 0 {
-			err = t.correct(next)
-		}
 	case "turn":
 		t.present(next, []string{"OK"}, 20*time.Second)
 	case "ask":
@@ -390,39 +337,6 @@ func (t *Tracker) answer(focus focusNow, choice int) error {
 		return t.post("/v1/device/evidence", map[string]any{"task_id": focus.TaskID, "context": focus.LearnContext, "verdict": "unrelated"})
 	}
 	return nil
-}
-
-// correct handles "Wrong" on a told task: that task forgets this thing, and
-// the task the owner picks instead remembers it. "Something else" needs no
-// explanation: it is simply none of the tasks.
-func (t *Tracker) correct(told notice) error {
-	options := []taskRef{}
-	for _, option := range told.options {
-		if option.ID != told.task && len(options) < maxChoices {
-			options = append(options, option)
-		}
-	}
-	titles := []string{}
-	for _, option := range options {
-		titles = append(titles, option.Title)
-	}
-	choice := t.prompt("What is this part of?", told.context, append(titles, "Something else"), time.Minute)
-	if choice < 0 {
-		return nil
-	}
-	if err := t.post("/v1/device/evidence", map[string]any{"task_id": told.task, "context": told.learn, "verdict": "unrelated"}); err != nil {
-		return err
-	}
-	t.mu.Lock()
-	t.told = 0
-	t.mu.Unlock()
-	if choice >= len(options) {
-		return nil
-	}
-	t.mu.Lock()
-	t.told = options[choice].ID
-	t.mu.Unlock()
-	return t.post("/v1/device/evidence", map[string]any{"task_id": options[choice].ID, "context": told.learn, "verdict": "related"})
 }
 
 // post sends one of the owner's answers to the server.

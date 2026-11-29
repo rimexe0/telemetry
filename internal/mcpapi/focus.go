@@ -79,7 +79,7 @@ func focusOutput(ctx context.Context, repository store.Repository, session *stor
 func addFocusTools(server *mcp.Server, repository store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "focus_session",
-		Description: "Start, pause, resume or end the owner's focus session, or call it with no action to read the one that is open. " + focusNotes + " The owner asking for it in this conversation is the approval.",
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. Start, pause, resume or end the owner's focus session, or call it with no action to read the one that is open. " + focusNotes + " The owner asking for it in this conversation is the approval.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input FocusInput) (*mcp.CallToolResult, FocusOutput, error) {
 		action := strings.TrimSpace(input.Action)
 		var session *store.ExecutionSession
@@ -100,7 +100,7 @@ func addFocusTools(server *mcp.Server, repository store.Repository) {
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "task_memory",
-		Description: "What each task has learned about how the owner does it. " + memoryNotes,
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. What each task has learned about how the owner does it. " + memoryNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input TaskMemoryInput) (*mcp.CallToolResult, TaskMemoryOutput, error) {
 		evidence, err := repository.ListTaskEvidence(ctx)
 		if err != nil {
@@ -121,7 +121,7 @@ func addFocusTools(server *mcp.Server, repository store.Repository) {
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "remember_for_task",
-		Description: "Record that something is or is not part of a task, when the owner tells you so. It replaces the task's earlier entry for the same thing; the old one is kept as history. " +
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. Record that something is or is not part of a task, when the owner tells you so. It replaces the task's earlier entry for the same thing; the old one is kept as history. " +
 			memoryNotes + " The owner saying it in this conversation is the approval.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input RememberInput) (*mcp.CallToolResult, RememberOutput, error) {
 		if input.Verdict != store.EvidenceRelated && input.Verdict != store.EvidenceUnrelated {

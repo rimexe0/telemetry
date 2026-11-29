@@ -47,6 +47,13 @@ enum class SetupStep(
     NOTIFICATION_ACCESS(false, "Hide notifications from blocked apps",
         "Lets Telemetry remove notifications from apps that are blocked right now, so they can't pull you back in. It does not keep what they say. Switch Telemetry on, then come back.",
         "Open setting", "Blocked apps can still notify"),
+    // Pomodoros (2026-11-29): optional, never named as missing.
+    FOCUS_ACCESS(false, "Allow the focus mode",
+        "Lets Telemetry turn on its own \"Telemetry focus\" mode during a pomodoro, so other apps stay quiet until it ends. Switch Telemetry on, then come back.",
+        "Open setting"),
+    BREAK_OVERLAY(false, "Let the break screen show over other apps",
+        "Breaks cover the screen with a calm sky. Blocking draws it already; this lets it show when blocking is off. Switch Telemetry on, then come back.",
+        "Open setting"),
     START(true, "Start collecting",
         "Starts collection now. A small notification shows while it runs.",
         "Start", "Collection is not started");

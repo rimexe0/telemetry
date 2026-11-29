@@ -12,7 +12,6 @@ import (
 
 func trackingBody(state string, task int64, title, context string, since time.Time) trackingNow {
 	var now trackingNow
-	now.Tasks = []taskRef{{3, "Dad's album"}, {4, "Science fair presentation"}}
 	now.Tracking.State, now.Tracking.Task, now.Tracking.Context = state, title, context
 	if task != 0 {
 		now.Tracking.TaskID = &task
@@ -23,44 +22,25 @@ func trackingBody(state string, task int64, title, context string, since time.Ti
 	return now
 }
 
-func TestTrackerShowsEachNoticeOnce(t *testing.T) {
+// The day's greeting and "Tracking: <task>" cards are gone (2026-11-29): a
+// sit-down or a recognised task says nothing.
+func TestTrackerNoLongerGreetsOrTells(t *testing.T) {
 	tracker := &Tracker{Notices: NoticesAll}
 	morning := time.Date(2026, 10, 2, 14, 0, 0, 0, time.Local)
 	if got := tracker.decide(trackingBody("away", 0, "", "", time.Time{}), morning); got != nil {
 		t.Fatalf("nobody at the Mac: %+v", got)
 	}
-	// First sit-down of the day lists the tasks, once.
-	greet := tracker.decide(trackingBody("other", 0, "", "", time.Time{}), morning)
-	if greet == nil || greet.kind != "greet" || greet.detail != "Dad's album · Science fair presentation" {
-		t.Fatalf("greeting = %+v", greet)
+	if got := tracker.decide(trackingBody("other", 0, "", "", time.Time{}), morning); got != nil {
+		t.Fatalf("first sit-down: %+v", got)
 	}
-	if got := tracker.decide(trackingBody("other", 0, "", "", time.Time{}), morning.Add(time.Minute)); got != nil {
-		t.Fatalf("second greeting: %+v", got)
-	}
-	// A recognised task is told once, and again only when it changes.
-	tell := tracker.decide(trackingBody("task", 3, "Dad's album", "", morning), morning.Add(2*time.Minute))
-	if tell == nil || tell.kind != "tell" || tell.title != "Tracking: Dad's album" {
-		t.Fatalf("tell = %+v", tell)
-	}
-	if got := tracker.decide(trackingBody("task", 3, "Dad's album", "", morning), morning.Add(3*time.Minute)); got != nil {
-		t.Fatalf("told twice: %+v", got)
-	}
-	if got := tracker.decide(trackingBody("task", 4, "Science fair presentation", "", morning), morning.Add(4*time.Minute)); got == nil || got.kind != "tell" {
-		t.Fatalf("a different task must be told: %+v", got)
-	}
-	// Work that is no task is named by the server; a few minutes of it is not mentioned.
-	if got := tracker.decide(trackingBody("other", 0, "", "T3 Code (Nightly) · Telemetry · Clarify next steps", morning), morning.Add(5*time.Minute)); got != nil {
-		t.Fatalf("a few minutes off plan must not be mentioned: %+v", got)
-	}
-	// The next day greets again.
-	if got := tracker.decide(trackingBody("other", 0, "", "", time.Time{}), morning.Add(24*time.Hour)); got == nil || got.kind != "greet" {
-		t.Fatalf("next day = %+v", got)
+	if got := tracker.decide(trackingBody("task", 3, "Dad's album", "", morning), morning.Add(2*time.Minute)); got != nil {
+		t.Fatalf("a recognised task: %+v", got)
 	}
 }
 
 func TestTrackerInMultitaskWork(t *testing.T) {
 	start := time.Date(2026, 10, 2, 14, 0, 0, 0, time.Local)
-	tracker := &Tracker{Notices: NoticesAll, greeted: start.Format("2006-01-02")}
+	tracker := &Tracker{Notices: NoticesAll}
 	stopped := start.Add(-4 * time.Minute)
 	body := trackingBody("other", 0, "", "T3 Code (Nightly) · Telemetry · Clarify next steps", start)
 	body.Tracking.LearnContext = "T3 Code (Nightly) · Telemetry"
@@ -86,17 +66,16 @@ func TestTrackerInMultitaskWork(t *testing.T) {
 	if got := tracker.decide(body, start.Add(2*time.Hour)); got != nil {
 		t.Fatalf("said more than twice: %+v", got)
 	}
-	onIt := &Tracker{Notices: NoticesAll, greeted: start.Format("2006-01-02"), turns: map[string]bool{}}
+	onIt := &Tracker{Notices: NoticesAll, turns: map[string]bool{}}
 	task := int64(3)
 	body.Tracking.State, body.Tracking.TaskID = "task", &task
 	onIt.turns[fmt.Sprintf("%d %s", 3, stopped.UTC().Format(time.RFC3339))] = true
-	onIt.told = 3
 	if got := onIt.decide(body, start.Add(time.Hour)); got != nil {
 		t.Fatalf("no reminder while on that task: %+v", got)
 	}
 	body.Tracking.State, body.Tracking.TaskID = "other", nil
 	// While an agent of a planned task runs, being elsewhere is filling a wait.
-	waiting := &Tracker{Notices: NoticesAll, greeted: start.Format("2006-01-02")}
+	waiting := &Tracker{Notices: NoticesAll}
 	body.Tracking.YourTurn, body.Tracking.AgentRunning = nil, true
 	if got := waiting.decide(body, start.Add(30*time.Minute)); got != nil {
 		t.Fatalf("filling a wait must not be mentioned: %+v", got)
@@ -109,7 +88,7 @@ func TestTrackerInMultitaskWork(t *testing.T) {
 }
 
 func TestTrackerInAFocusSession(t *testing.T) {
-	tracker := &Tracker{greeted: time.Date(2026, 10, 2, 15, 0, 0, 0, time.Local).Format("2006-01-02")}
+	tracker := &Tracker{}
 	start := time.Date(2026, 10, 2, 15, 0, 0, 0, time.Local)
 	body := func(on, context string, off time.Duration) trackingNow {
 		now := trackingBody("other", 0, "", context, time.Time{})
@@ -175,29 +154,8 @@ func TestTrackerRecordsAnswers(t *testing.T) {
 			answers = answers[1:]
 			return answer
 		}}
-	options := []taskRef{{3, "Dad's album"}, {4, "Science fair presentation"}}
 	last := func() call { return calls[len(calls)-1] }
 
-	// "Wrong" on a told task: that task forgets the thing and the picked one remembers it.
-	told := notice{kind: "tell", title: "Tracking: Dad's album", options: options, context: "Keynote · deck", learn: "Keynote", task: 3}
-	answers = []int{0, 0}
-	tracker.show(told, "")
-	if len(calls) != 2 || calls[0].path != "/v1/device/evidence" || calls[0].body["task_id"] != float64(3) || calls[0].body["verdict"] != "unrelated" ||
-		calls[1].body["task_id"] != float64(4) || calls[1].body["verdict"] != "related" || calls[1].body["context"] != "Keynote" || tracker.told != 4 {
-		t.Fatalf("correction = %+v told = %d", calls, tracker.told)
-	}
-	// "Something else" needs no explanation: the told task forgets it and nothing else is said.
-	answers = []int{0, 1}
-	tracker.show(told, "")
-	if len(calls) != 3 || last().body["verdict"] != "unrelated" || shown[len(shown)-1] != "What is this part of?" || tracker.told != 0 {
-		t.Fatalf("something else = %+v shown = %v", calls, shown)
-	}
-	// Starting a focus session from the day's greeting.
-	answers = []int{1}
-	tracker.show(notice{kind: "greet", title: "Today", options: options}, "")
-	if last().path != "/v1/device/focus" || last().body["action"] != "start" || last().body["task_id"] != float64(4) {
-		t.Fatalf("start focus = %+v", last())
-	}
 	focus := &focusNow{TaskID: 4, Task: "Science fair presentation", Context: "T3 Code (Nightly) · Telemetry · Clarify next steps", LearnContext: "T3 Code (Nightly) · Telemetry"}
 	// Yes is remembered at project level; "just this time" is a claim on exactly what is on screen; no is remembered.
 	answers = []int{0}
