@@ -34,6 +34,10 @@ type budgetCache struct {
 	version  int64
 	first    string
 	inputs   budget.Inputs
+	// refreshing is set while a background reload runs; generation counts
+	// writes (forgetBudget), so a reload started before one is not kept.
+	refreshing bool
+	generation int
 }
 
 func (s *Server) budgetStore() (store.BudgetStore, bool) {
@@ -45,6 +49,7 @@ func (s *Server) budgetStore() (store.BudgetStore, bool) {
 func (s *Server) forgetBudget() {
 	s.budget.mu.Lock()
 	s.budget.loadedAt = time.Time{}
+	s.budget.generation++
 	s.budget.mu.Unlock()
 	// Habits feed the earn day too.
 	s.forgetEarn()
@@ -60,14 +65,32 @@ func (s *Server) budgetNow(ctx context.Context, config policy.Config, version in
 	s.budget.mu.Lock()
 	defer s.budget.mu.Unlock()
 	cache := &s.budget
-	// A caller's "now" can be a moment older than the last load (two reads in
-	// one request); only a clock that went back noticeably reloads.
-	if cache.loadedAt.IsZero() || now.Sub(cache.loadedAt) > budgetCacheFor || cache.loadedAt.Sub(now) > 5*time.Second || cache.version != version || cache.first != first {
+	switch {
+	case cache.loadedAt.IsZero() || cache.first != first:
+		// Nothing usable (first use, a write, a new day): load now.
 		inputs, err := store.LoadBudgetInputs(ctx, s.repository, budgets, config, first, now)
 		if err != nil {
 			return budget.Result{}, err
 		}
 		cache.inputs, cache.loadedAt, cache.version, cache.first = inputs, now, version, first
+	case (now.Sub(cache.loadedAt) > budgetCacheFor || cache.loadedAt.Sub(now) > 5*time.Second || cache.version != version) && !cache.refreshing:
+		// Stale: answer from what is cached and reload behind it, so no
+		// request waits for the records (owner 2026-11-30: nothing may
+		// make them wait).
+		cache.refreshing = true
+		generation := cache.generation
+		go func() {
+			loadCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			loaded := time.Now().UTC()
+			inputs, err := store.LoadBudgetInputs(loadCtx, s.repository, budgets, config, first, loaded)
+			s.budget.mu.Lock()
+			defer s.budget.mu.Unlock()
+			s.budget.refreshing = false
+			if err == nil && s.budget.generation == generation && s.budget.first == first {
+				s.budget.inputs, s.budget.loadedAt, s.budget.version = inputs, loaded, version
+			}
+		}()
 	}
 	inputs := cache.inputs
 	inputs.Config = config
