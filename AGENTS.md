@@ -101,7 +101,9 @@ criteria. They do not authorize unreviewed changes to the owner's plan or policy
   2026-10-01 decisions: the assistant
   shows the exact change, the owner approves it in the conversation, and the
   assistant applies it. Every applied change is logged with what it replaced
-  and can be reverted. Other policy changes keep the exact-change approval
+  and can be reverted. One exception (owner decision 2026-11-29): the
+  nightly label check may add `distraction` labels by itself; taking a label
+  off still needs the owner's yes. Other policy changes keep the exact-change approval
   boundary: an agent cannot approve its own proposals.
 - Keep collection and local approved behaviour independent of server and agent
   availability. Document the remaining durability and connectivity limits.
