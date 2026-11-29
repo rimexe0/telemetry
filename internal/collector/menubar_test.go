@@ -66,7 +66,8 @@ func TestTheMenuBarsCallsGoToTheServerAsThisComputer(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{
-		`POST /v1/earn/sessions {"kind":"work","task_id":3}`, "GET /v1/device/now ",
+		// With earning on, the learned targets are read once, not at every refresh.
+		`POST /v1/earn/sessions {"kind":"work","task_id":3}`, "GET /v1/device/now ", "GET /v1/tasks ",
 		"GET /v1/earn/sessions?from=2026-11-29&to=2026-11-30 ", `PUT /v1/earn/plan/2026-11-30 {"confirm":true}`, "GET /v1/device/now ",
 	}
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
@@ -94,6 +95,15 @@ func TestBackdateOffersTheWorkBeforeTheStart(t *testing.T) {
 	if hint == nil || hint.SessionID != 41 || hint.Task != "Japanese" || !hint.Since.Equal(start.Add(-16*time.Minute)) {
 		t.Fatalf("hint = %+v", hint)
 	}
+	// Targets learned on the server, and never into the previous break.
+	blocker.targets.byTask = map[int64][]string{3: {"Anki"}}
+	blocker.raw = []byte(`{"timeline":[{"from":"2026-11-29T14:00:00Z","to":"2026-11-29T14:08:00Z","decision":{"mode":"break","rest":true}},
+		{"from":"2026-11-29T14:08:00Z","to":"2026-11-29T15:00:00Z","decision":{"mode":"work"}}],
+		"earn":{"tasks":[{"id":3,"title":"Japanese"}],"session":{"id":41,"kind":"work","task_id":3,"started_at":"2026-11-29T14:20:00Z"}}}`)
+	if hint := blocker.Backdate(start); hint == nil || !hint.Since.Equal(start.Add(-12*time.Minute)) {
+		t.Fatalf("hint after the break = %+v", hint)
+	}
+	blocker.targets.byTask = nil
 	// Never before the previous break's end.
 	blocker.raw = []byte(`{"earn":{"tasks":[{"id":3,"title":"Japanese","targets":["Anki"]}],
 		"session":{"id":41,"kind":"work","task_id":3,"started_at":"2026-11-29T14:20:00Z","not_before":"2026-11-29T14:10:00Z"}}}`)
@@ -104,7 +114,7 @@ func TestBackdateOffersTheWorkBeforeTheStart(t *testing.T) {
 	for _, raw := range []string{
 		`{"earn":{"tasks":[{"id":3,"title":"Japanese"}],"session":{"id":41,"kind":"work","task_id":3,"started_at":"2026-11-29T14:20:00Z"}}}`,
 		`{"earn":{"tasks":[{"id":3,"targets":["Anki"]}],"session":{"id":41,"kind":"window","started_at":"2026-11-29T14:20:00Z"}}}`,
-		`{"earn":{"tasks":[{"id":3,"targets":["Anki"]}],"session":{"id":41,"kind":"work","task_id":3,"backdated":true,"started_at":"2026-11-29T14:20:00Z"}}}`,
+		`{"earn":{"tasks":[{"id":3,"targets":["Anki"]}],"session":{"id":41,"kind":"work","task_id":3,"backdated_from":"2026-11-29T14:21:00Z","started_at":"2026-11-29T14:20:00Z"}}}`,
 		`{"earn":{"enabled":false}}`, `{}`,
 	} {
 		blocker.raw = []byte(raw)

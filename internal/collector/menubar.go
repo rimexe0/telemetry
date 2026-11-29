@@ -127,10 +127,18 @@ type BackdateHint struct {
 	Since     time.Time `json:"since"`
 }
 
-// earnNow is the part of the earn state the hint reads.
+// earnNow is the part of the answer the hint reads.
 type earnNow struct {
+	Timeline []struct {
+		From     time.Time `json:"from"`
+		To       time.Time `json:"to"`
+		Decision struct {
+			Rest bool `json:"rest"`
+		} `json:"decision"`
+	} `json:"timeline"`
 	Earn *struct {
-		Tasks []struct {
+		Enabled bool `json:"enabled"`
+		Tasks   []struct {
 			ID      int64    `json:"id"`
 			Title   string   `json:"title"`
 			Targets []string `json:"targets"`
@@ -142,7 +150,8 @@ type earnNow struct {
 			Phase     string     `json:"phase"`
 			StartedAt time.Time  `json:"started_at"`
 			NotBefore *time.Time `json:"not_before"`
-			Backdated bool       `json:"backdated"`
+			// BackdatedFrom is set once the start was moved.
+			BackdatedFrom *time.Time `json:"backdated_from"`
 		} `json:"session"`
 	} `json:"earn"`
 }
@@ -158,7 +167,7 @@ func (b *Blocker) Backdate(now time.Time) *BackdateHint {
 		return nil
 	}
 	session := state.Earn.Session
-	if session.Kind != "work" || session.Backdated || session.StartedAt.IsZero() {
+	if session.Kind != "work" || session.BackdatedFrom != nil || session.StartedAt.IsZero() {
 		return nil
 	}
 	var title string
@@ -168,9 +177,18 @@ func (b *Blocker) Backdate(now time.Time) *BackdateHint {
 			title, targets = task.Title, task.Targets
 		}
 	}
+	if len(targets) == 0 {
+		targets = b.targets.of(session.TaskID)
+	}
 	floor := session.StartedAt.Add(-backdateMost)
 	if session.NotBefore != nil && session.NotBefore.After(floor) {
 		floor = *session.NotBefore
+	}
+	// Never into the previous break: the server refuses that.
+	for _, segment := range state.Timeline {
+		if segment.Decision.Rest && !segment.To.After(session.StartedAt) && segment.To.After(floor) {
+			floor = segment.To
+		}
 	}
 	since := earliestStretch(b.seen.snapshot(), targets, floor, session.StartedAt)
 	if since.IsZero() || session.StartedAt.Sub(since) < backdateLeast {
@@ -209,4 +227,57 @@ func earliestStretch(entries []seenEntry, targets []string, floor, start time.Ti
 		}
 	}
 	return since
+}
+
+// taskTargets are the apps and sites each task learned from "yes" answers,
+// read from the server's task list now and then.
+type taskTargets struct {
+	mu      sync.Mutex
+	byTask  map[int64][]string
+	fetched time.Time
+}
+
+// targetsEvery is how often the learned targets are read again.
+const targetsEvery = 10 * time.Minute
+
+func (t *taskTargets) of(task int64) []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.byTask[task]
+}
+
+// refreshTargets reads the task list's targets when earning is on and the
+// copy is old.
+func (b *Blocker) refreshTargets(ctx context.Context, now time.Time) {
+	raw, _ := b.Now()
+	var state earnNow
+	if json.Unmarshal(raw, &state) != nil || state.Earn == nil || !state.Earn.Enabled {
+		return
+	}
+	b.targets.mu.Lock()
+	due := now.Sub(b.targets.fetched) >= targetsEvery
+	b.targets.mu.Unlock()
+	if !due {
+		return
+	}
+	status, reply, err := b.deviceRequest(ctx, http.MethodGet, "/v1/tasks", nil)
+	if err != nil || status != http.StatusOK {
+		return
+	}
+	var list struct {
+		Targets []struct {
+			TaskID int64  `json:"task_id"`
+			Value  string `json:"value"`
+		} `json:"targets"`
+	}
+	if json.Unmarshal(reply, &list) != nil {
+		return
+	}
+	byTask := map[int64][]string{}
+	for _, target := range list.Targets {
+		byTask[target.TaskID] = append(byTask[target.TaskID], target.Value)
+	}
+	b.targets.mu.Lock()
+	b.targets.byTask, b.targets.fetched = byTask, now
+	b.targets.mu.Unlock()
 }

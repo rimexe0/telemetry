@@ -94,6 +94,7 @@ type Blocker struct {
 	// extension last asked about, for offering an earlier session start.
 	seen     seenLog
 	lastSite string
+	targets  taskTargets
 }
 
 const (
@@ -268,6 +269,7 @@ func (b *Blocker) refresh(ctx context.Context, host Host) {
 		return
 	}
 	b.apply(ctx, host, body)
+	b.refreshTargets(ctx, time.Now())
 }
 
 // apply takes a fresh answer into use.

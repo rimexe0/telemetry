@@ -335,6 +335,11 @@ func run(arguments []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Getenv("TELEMETRY_SUPERVISED") == "1" {
+		// Run by the menu bar app: stop with it, so an app started again
+		// never finds this one holding the port.
+		go stopWithParent(ctx, stop)
+	}
 	localQueue, err := queue.Open(*queuePath)
 	if err != nil {
 		return err
@@ -484,4 +489,22 @@ func delivery(configPath string, deviceID *string, serverURL, tokenFile string) 
 		return nil, fmt.Errorf("read ingest token: %w", err)
 	}
 	return &ingest.Client{BaseURL: serverURL, Token: strings.TrimSpace(string(token)), HTTPClient: httpClient}, nil
+}
+
+// stopWithParent stops the collector when the process that started it is
+// gone.
+func stopWithParent(ctx context.Context, stop func()) {
+	parent := os.Getppid()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+		if os.Getppid() != parent {
+			log.Printf("the menu bar app is gone; stopping")
+			stop()
+			return
+		}
+	}
 }
