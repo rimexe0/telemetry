@@ -225,7 +225,7 @@ private struct IntroPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepLabel(text: "1 of 3")
+            StepLabel(text: "1 of 5")
             ring
                 .frame(maxWidth: .infinity)
                 .frame(height: 210)
@@ -295,7 +295,7 @@ private struct FeaturesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepLabel(text: "2 of 3").padding(.bottom, 10)
+            StepLabel(text: "2 of 5").padding(.bottom, 10)
             PageTitle(text: "What it does")
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -328,7 +328,7 @@ private struct DayPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepLabel(text: "3 of 3").padding(.bottom, 10)
+            StepLabel(text: "3 of 5").padding(.bottom, 10)
             PageTitle(text: "A day with it")
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
