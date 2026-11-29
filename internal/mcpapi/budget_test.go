@@ -35,7 +35,7 @@ func (r *budgetRepository) ApplyHabitChanges(_ context.Context, changes []store.
 	written := []budget.Habit{}
 	for _, change := range changes {
 		if change.Action == "add" {
-			habit := budget.Habit{ID: int64(len(r.habits) + 1), Name: *change.Name, Weekdays: budget.Weekdays{}, CreatedAt: time.Now().UTC().Add(-48 * time.Hour)}
+			habit := budget.Habit{ID: int64(len(r.habits) + 1), Name: *change.Name, Weekdays: budget.Weekdays{}, CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
 			if change.Weekdays != nil {
 				habit.Weekdays = *change.Weekdays
 			}
