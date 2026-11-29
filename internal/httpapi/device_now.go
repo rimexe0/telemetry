@@ -112,7 +112,11 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	}
 	defer func() {
 		if total := time.Since(now); total > 400*time.Millisecond {
-			log.Printf("device now took %dms: %s", total.Milliseconds(), strings.Join(marks, " "))
+			who := "device"
+			if ctx.Value(warmKey{}) != nil {
+				who = "warm-up"
+			}
+			log.Printf("%s now took %dms: %s", who, total.Milliseconds(), strings.Join(marks, " "))
 		}
 	}()
 	config, version, facts, err := s.policyInputs(ctx, now, now.Add(deviceTimeline))
@@ -488,19 +492,45 @@ func (s *Server) deviceEvidence(writer http.ResponseWriter, request *http.Reques
 const trackingFor = 60 * time.Second
 
 type trackingCache struct {
-	mu       sync.Mutex
-	at       time.Time
-	tracking activity.Tracking
-	tasks    []activity.TaskRef
+	mu         sync.Mutex
+	at         time.Time
+	refreshing bool
+	tracking   activity.Tracking
+	tasks      []activity.TaskRef
 }
 
 func (s *Server) trackingNow(ctx context.Context, now time.Time) (activity.Tracking, []activity.TaskRef, error) {
 	cache := &s.tracking
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if !cache.at.IsZero() && now.Sub(cache.at) < trackingFor && cache.at.Sub(now) < 5*time.Second {
+	if !cache.at.IsZero() {
+		// Answer from the last reading; a stale one is reloaded behind it.
+		if (now.Sub(cache.at) >= trackingFor || cache.at.Sub(now) > 5*time.Second) && !cache.refreshing {
+			cache.refreshing = true
+			go func() {
+				loadCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				at := time.Now().UTC()
+				tracking, tasks, err := s.readTracking(loadCtx, at)
+				cache.mu.Lock()
+				defer cache.mu.Unlock()
+				cache.refreshing = false
+				if err == nil {
+					cache.at, cache.tracking, cache.tasks = at, tracking, tasks
+				}
+			}()
+		}
 		return cache.tracking, cache.tasks, nil
 	}
+	tracking, tasks, err := s.readTracking(ctx, now)
+	if err != nil {
+		return activity.Tracking{}, nil, err
+	}
+	cache.at, cache.tracking, cache.tasks = now, tracking, tasks
+	return tracking, tasks, nil
+}
+
+func (s *Server) readTracking(ctx context.Context, now time.Time) (activity.Tracking, []activity.TaskRef, error) {
 	recent, _, err := store.LoadTrackingInput(ctx, s.repository, alignmentPlanDate(now), now.Add(-trackingWindow), now)
 	if err != nil {
 		return activity.Tracking{}, nil, err
@@ -509,14 +539,15 @@ func (s *Server) trackingNow(ctx context.Context, now time.Time) (activity.Track
 	for _, item := range recent.Tasks {
 		tasks = append(tasks, activity.TaskRef{ID: item.ID, Title: item.Title})
 	}
-	cache.at, cache.tracking, cache.tasks = now, activity.Track(recent), tasks
-	return cache.tracking, cache.tasks, nil
+	return activity.Track(recent), tasks, nil
 }
 
 // Warm builds a device answer in the background so the slow parts (the
 // budget's records, the on-screen reading) are already cached when a device
 // asks; no device request pays for them.
 func (s *Server) Warm(ctx context.Context) error {
-	_, err := s.deviceNowBody(ctx, true)
+	_, err := s.deviceNowBody(context.WithValue(ctx, warmKey{}, true), true)
 	return err
 }
+
+type warmKey struct{}
