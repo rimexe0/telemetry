@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -161,6 +162,31 @@ fun TelemetryTheme(content: @Composable () -> Unit) {
                 MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = Shapes(), typography = Typography(), content = content)
             }
         }
+    }
+}
+
+/**
+ * The look in force in its dark colours while [on], for a part drawn on a
+ * dark page of its own (the welcome's first page); the bars' icons turn
+ * light with it. Off, or in a dark look already, nothing changes.
+ */
+@Composable
+fun DarkLook(on: Boolean, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val current = MaterialTheme.colorScheme
+    val currentColors = LocalPanelColors.current
+    val dark = currentColors.bg.luminance() < 0.5f
+    val panel = isPanel()
+    val change = on && !dark
+    val scheme = when {
+        !change -> current
+        panel -> Dark
+        Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
+        else -> darkColorScheme()
+    }
+    SystemBars(dark || on)
+    CompositionLocalProvider(LocalPanelColors provides if (!change) currentColors else if (panel) PanelDark else youColors(scheme, true)) {
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
     }
 }
 

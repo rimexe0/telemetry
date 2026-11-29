@@ -557,9 +557,11 @@ class MainActivity : ComponentActivity() {
             "evening" -> startActivity(PlanActivity.evening(this))
         }
         // debug_break=N shows the break screen for a made-up break of N seconds, debug_break_from=0..1
-        // of the way through; debug_break_plain=true draws the sky as phones before Android 13 do.
+        // of the way through; debug_break_drops=task,task,other,... paints those drops (made-up ones
+        // without it); debug_break_plain=true draws the drops as phones before Android 13 do.
         if (intent.hasExtra("debug_break")) {
-            BreakScreen.debug(this, intent.getIntExtra("debug_break", 60), intent.getFloatExtra("debug_break_from", 0f), intent.getBooleanExtra("debug_break_plain", false))
+            val drops = intent.getStringExtra("debug_break_drops")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+            BreakScreen.debug(this, intent.getIntExtra("debug_break", 60), intent.getFloatExtra("debug_break_from", 0f), intent.getBooleanExtra("debug_break_plain", false), drops)
         }
         intent.getStringExtra("debug_setup")?.let { screen ->
             startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_DEBUG_SCREEN, screen))

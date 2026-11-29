@@ -132,7 +132,7 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.r
             waiting = listOfNotNull(waiting(data.policy).takeIf { !earnOn }, waiting(data.policy) || waiting(data.lock), waiting(data.policy) || waiting(data.labels), waiting(data.lock)),
         )
         if (data.waiting.isNotEmpty()) Small("${data.waiting.joinToString(", ") { it.label }}: waiting to be sent.", Modifier.padding(top = 6.dp))
-        Group("Tasks and earning")
+        Group("Tasks and distractions")
         Rows(
             listOf(
                 Triple(SettingsPage.EARNING.title, if (policy == null) "" else if (earnOn) "On" else "Off") { data.open(SettingsPage.EARNING) },
@@ -568,7 +568,7 @@ private fun EarningPage(data: SettingsData, setup: cyou.rime.telemetry.collector
         return
     }
     val policy = data.policy.value ?: run {
-        if (waiting(data.policy)) PlaceholderCard("Earning", 6)
+        if (waiting(data.policy)) PlaceholderCard("Earned distractions", 6)
         return
     }
     val current = remember(policy) { cyou.rime.telemetry.collector.EarnDraft.of(policy.earn) }
@@ -577,7 +577,7 @@ private fun EarningPage(data: SettingsData, setup: cyou.rime.telemetry.collector
     lock?.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.", Modifier.padding(bottom = 8.dp)) }
     val waitingNext = policy.earnNext?.takeIf { policy.earnNextFrom != null && !SettingsRules.started(policy.earnNextFrom, now, policy.zone) }
     if (waitingNext != null) Small("A change waits until ${SettingsRules.waitStart(policy.earnNextFrom, zone)}.", Modifier.padding(bottom = 8.dp))
-    PanelCard("Earning") {
+    PanelCard("Earned distractions") {
         SwitchRow("On", draft.enabled, detail = if (draft.enabled) "Distractions open only with earned time." else "The budget and everything before apply.") { draft = draft.copy(enabled = it) }
     }
     EarningEditor(draft, anyHabit, setup, onAnyHabit = { anyHabit = it }) { draft = it }
@@ -588,6 +588,6 @@ private fun EarningPage(data: SettingsData, setup: cyou.rime.telemetry.collector
 /** The habits with their groups, goals and tasks, linked by tapping; and a new habit. */
 @Composable
 private fun HabitLinksPage(setup: cyou.rime.telemetry.collector.SetupData) {
-    Small("Group your habits, or tie them to a goal or a task. Earning can name a group.", Modifier.padding(bottom = 8.dp))
+    Small("Group your habits, or tie them to a goal or a task. A group can open distractions.", Modifier.padding(bottom = 8.dp))
     HabitLinks(setup)
 }
