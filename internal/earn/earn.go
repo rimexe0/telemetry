@@ -227,6 +227,10 @@ type SessionState struct {
 	BreakEnd time.Time `json:"break_end"`
 	Number   int       `json:"number"`
 	WindDown time.Time `json:"wind_down"`
+	// Drops colour the break screen: one per stretch of the pomodoro (about
+	// three minutes), "task", "other", "distraction" or "none" for what
+	// most of it was spent on. Filled in by the server for work sessions.
+	Drops []string `json:"drops,omitempty"`
 }
 
 // Calm is a dead-day calm thing.
