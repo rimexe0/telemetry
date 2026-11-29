@@ -57,7 +57,7 @@ func (s *Server) earnInputs(ctx context.Context, config policy.Config, version i
 	s.earn.mu.Lock()
 	defer s.earn.mu.Unlock()
 	cache := &s.earn
-	if cache.loadedAt.IsZero() || now.Sub(cache.loadedAt) > earnCacheFor || now.Before(cache.loadedAt) || cache.version != version || cache.day != day {
+	if cache.loadedAt.IsZero() || now.Sub(cache.loadedAt) > earnCacheFor || cache.loadedAt.Sub(now) > 5*time.Second || cache.version != version || cache.day != day {
 		inputs, err := store.LoadEarnInputs(ctx, budgets, earns, config, day)
 		if err != nil {
 			return earn.Inputs{}, err

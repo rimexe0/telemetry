@@ -21,6 +21,21 @@ import (
 // keeps working in becomes a full one, and free time with distraction use
 // starts a free session (tasks-and-pomodoro.md).
 func runEarn(ctx context.Context, server *httpapi.Server) {
+	go func() {
+		// Keep device answers fast: their slow parts stay cached.
+		warm := time.NewTicker(10 * time.Second)
+		defer warm.Stop()
+		for {
+			if err := server.Warm(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("warm: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-warm.C:
+			}
+		}
+	}()
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
