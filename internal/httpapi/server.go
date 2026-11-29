@@ -66,6 +66,7 @@ type Server struct {
 	mux        *http.ServeMux
 	budget     budgetCache
 	earn       earnCache
+	tracking   trackingCache
 	dayRows    activityDaysCache
 }
 

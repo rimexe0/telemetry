@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rimexe0/telemetry/internal/activity"
@@ -100,7 +103,20 @@ func (s *Server) deviceNow(writer http.ResponseWriter, request *http.Request) {
 
 func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any, error) {
 	now := time.Now().UTC()
+	// Slow answers are logged with where the time went, so what makes
+	// devices wait can be found (owner 2026-11-30).
+	mark, marks := time.Now(), []string{}
+	step := func(name string) {
+		marks = append(marks, fmt.Sprintf("%s=%dms", name, time.Since(mark).Milliseconds()))
+		mark = time.Now()
+	}
+	defer func() {
+		if total := time.Since(now); total > 400*time.Millisecond {
+			log.Printf("device now took %dms: %s", total.Milliseconds(), strings.Join(marks, " "))
+		}
+	}()
 	config, version, facts, err := s.policyInputs(ctx, now, now.Add(deviceTimeline))
+	step("policy")
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +156,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 			}
 		}
 	}
+	step("activities")
 	open := []store.CollectionIncident{}
 	incidents, err := s.repository.ListCollectionIncidents(ctx, now, 50)
 	if err != nil {
@@ -164,16 +181,16 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 			openFollowUps = append(openFollowUps, item)
 		}
 	}
-	// What the owner is on at the Mac right now, and the open tasks to choose from.
-	recent, _, err := store.LoadTrackingInput(ctx, s.repository, alignmentPlanDate(now), now.Add(-trackingWindow), now)
+	// What the owner is on at the Mac right now, and the open tasks to choose
+	// from. Rebuilding twelve hours of activity made every answer take over
+	// a second, so it is reused for a short while (owner 2026-11-30: nothing
+	// may make them wait).
+	step("incidents_followups")
+	tracking, tasks, err := s.trackingNow(ctx, now)
 	if err != nil {
 		return nil, err
 	}
-	tracking := activity.Track(recent)
-	tasks := []activity.TaskRef{}
-	for _, item := range recent.Tasks {
-		tasks = append(tasks, activity.TaskRef{ID: item.ID, Title: item.Title})
-	}
+	step("tracking")
 	// With no session and no block, the recognised task is the current task.
 	if task == nil && tracking.State == activity.KindTask {
 		task = &deviceTask{Title: tracking.Task, State: "active"}
@@ -182,10 +199,12 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	// Start in the past so a device whose clock runs slightly behind still
 	// finds a segment covering its own "now".
 	timeline := policy.Timeline(config, version, facts, now.Add(-10*time.Minute), now.Add(deviceTimeline))
+	step("timeline")
 	budgetResult, err := s.budgetNow(ctx, config, version, now)
 	if err != nil {
 		return nil, err
 	}
+	step("budget")
 	var earnPart any
 	var earnBody any
 	if config.EarnAt(now).Enabled {
@@ -461,4 +480,47 @@ func (s *Server) deviceEvidence(writer http.ResponseWriter, request *http.Reques
 	default:
 		writeJSON(writer, http.StatusOK, map[string]any{"evidence": evidence})
 	}
+}
+
+// trackingFor is how long the tracking reading is reused. A change made
+// through the API or MCP (the change feed) drops it at once.
+const trackingFor = 30 * time.Second
+
+type trackingCache struct {
+	mu       sync.Mutex
+	at       time.Time
+	changed  <-chan struct{}
+	tracking activity.Tracking
+	tasks    []activity.TaskRef
+}
+
+func (s *Server) trackingNow(ctx context.Context, now time.Time) (activity.Tracking, []activity.TaskRef, error) {
+	cache := &s.tracking
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	fresh := !cache.at.IsZero() && now.Sub(cache.at) < trackingFor && !now.Before(cache.at)
+	if fresh && cache.changed != nil {
+		select {
+		case <-cache.changed:
+			fresh = false
+		default:
+		}
+	}
+	if fresh {
+		return cache.tracking, cache.tasks, nil
+	}
+	var changed <-chan struct{}
+	if s.config.Changes != nil {
+		changed = s.config.Changes.Next()
+	}
+	recent, _, err := store.LoadTrackingInput(ctx, s.repository, alignmentPlanDate(now), now.Add(-trackingWindow), now)
+	if err != nil {
+		return activity.Tracking{}, nil, err
+	}
+	tasks := []activity.TaskRef{}
+	for _, item := range recent.Tasks {
+		tasks = append(tasks, activity.TaskRef{ID: item.ID, Title: item.Title})
+	}
+	cache.at, cache.changed, cache.tracking, cache.tasks = now, changed, activity.Track(recent), tasks
+	return cache.tracking, cache.tasks, nil
 }
