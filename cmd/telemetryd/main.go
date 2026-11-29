@@ -333,6 +333,9 @@ func main() {
 	// labels the day's distractions with the judge's command.
 	go runEarn(context, server)
 	go runLabelCheck(context, database, strings.Fields(os.Getenv("TELEMETRY_JUDGE_COMMAND")))
+	// The evening review's insight, written by the assistant that words
+	// outreach messages.
+	go runReviews(context, server, strings.Fields(os.Getenv("TELEMETRY_OUTREACH_COMPOSE_COMMAND")))
 	// The assistant writing to the owner without being asked: one command
 	// that sends its standard input, such as "hermes send -t telegram -q",
 	// and one that words the message, taking the prompt as its last argument.

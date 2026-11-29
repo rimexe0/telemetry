@@ -1003,3 +1003,122 @@ func (s *Server) distractionUsed(ctx context.Context, config policy.Config, from
 	}
 	return false, nil
 }
+
+// reviewPrompt asks the assistant for the insight the owner reads in the
+// evening review.
+func reviewPrompt(scope, key string, facts any) string {
+	encoded, _ := json.Marshal(facts)
+	return strings.Join([]string{
+		"You review a person's " + scope + " (" + key + ") for them. They have AuDHD: starting work is the hard part, and once started they keep going.",
+		"Their system: tasks serve their goals, work runs in pomodoros with breaks that are real rest, and distractions are earned by work and habits.",
+		"Below are the facts the system recorded. Missing data is not inactivity.",
+		"Write 3 to 6 short plain sentences they read tonight: what they actually did and did not do against the plan, what helped them start or keep going,",
+		"what pulled them away (rabbit holes, unanswered questions, breaks ended as urgent), and one concrete suggestion for tomorrow's plan.",
+		"Never scold, shame or praise loudly; never call a run broken; no greetings, no lists, no emoji. Answer with the text only.",
+		"",
+		"Facts: " + string(encoded),
+	}, "\n")
+}
+
+// compactReview is a day's review with only what the assistant needs.
+func compactReview(review dayReview) map[string]any {
+	tasks := []any{}
+	for _, task := range review.State.Tasks {
+		tasks = append(tasks, map[string]any{"task": task.Title, "goal": task.Goal, "target_minutes": task.Target, "worked_minutes": task.Worked,
+			"level": task.Level, "done": task.Done, "marked_done": task.Marked})
+	}
+	sessions := []any{}
+	for _, session := range review.Sessions {
+		item := map[string]any{"kind": session.Kind, "task": session.Task, "start": session.StartedAt.Format(time.RFC3339), "minutes": session.Minutes,
+			"answer": session.Answer, "note": session.Note, "end_reason": session.EndReason, "urgent_break": session.UrgentAt != nil}
+		if len(session.Insights) > 0 {
+			item["seen"] = json.RawMessage(session.Insights)
+		}
+		sessions = append(sessions, item)
+	}
+	return map[string]any{"day": review.State.Day, "dead_day": review.State.Dead, "plan_confirmed": review.State.Confirmed, "tasks": tasks,
+		"all_done": review.State.Free, "habits": review.Habits, "sessions": sessions, "answers": review.Answers, "urgent_breaks": review.Urgent,
+		"earned_minutes": review.State.Bank.Earned, "spent_minutes": review.State.Bank.Spent}
+}
+
+// WriteReviews has the assistant write the day's insight an hour before
+// bedtime (or before the day ends), the week's on Sunday and the month's on
+// its last day, once each. compose takes the prompt and returns the text.
+func (s *Server) WriteReviews(ctx context.Context, compose func(context.Context, string) (string, error), now time.Time) error {
+	earns, ok := s.earnStore()
+	if !ok {
+		return nil
+	}
+	config, version, err := store.PolicyInForce(ctx, s.repository)
+	if err != nil || !config.EarnAt(now).Enabled {
+		return err
+	}
+	day := budget.DayOf(config, now)
+	due := budget.DayEnd(config, day).Add(-time.Hour)
+	if bedtime, ok := budget.BedtimeStart(config, day); ok {
+		due = bedtime.Add(-time.Hour)
+	}
+	if now.Before(due) {
+		return nil
+	}
+	write := func(scope, key string, facts any) error {
+		existing, err := earns.LatestInsight(ctx, scope, key)
+		if err != nil || existing != nil {
+			return err
+		}
+		text, err := compose(ctx, reviewPrompt(scope, key, facts))
+		if err != nil {
+			return err
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return nil
+		}
+		if runes := []rune(text); len(runes) > 8000 {
+			text = string(runes[:8000])
+		}
+		_, err = earns.SaveInsight(ctx, store.Insight{Scope: scope, Key: key, Text: text, Author: "assistant:auto"})
+		return err
+	}
+	review, err := s.review(ctx, config, version, day, now)
+	if err != nil {
+		return err
+	}
+	if err := write("day", day, compactReview(review)); err != nil {
+		return err
+	}
+	date, _ := time.Parse("2006-01-02", day)
+	days := func(first string, count int) ([]any, error) {
+		list := []any{}
+		for i := 0; i < count; i++ {
+			d := budget.AddDays(first, i)
+			r, err := s.review(ctx, config, version, d, now)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, compactReview(r))
+		}
+		return list, nil
+	}
+	if date.Weekday() == time.Sunday {
+		monday := budget.AddDays(day, -6)
+		facts, err := days(monday, 7)
+		if err != nil {
+			return err
+		}
+		if err := write("week", monday, facts); err != nil {
+			return err
+		}
+	}
+	if date.AddDate(0, 0, 1).Month() != date.Month() {
+		first := date.Format("2006-01") + "-01"
+		facts, err := days(first, date.Day())
+		if err != nil {
+			return err
+		}
+		if err := write("month", date.Format("2006-01"), facts); err != nil {
+			return err
+		}
+	}
+	return nil
+}

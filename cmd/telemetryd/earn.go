@@ -200,3 +200,33 @@ func parseDistractions(output string, candidates []labelCandidate) []activity.La
 	}
 	return nil
 }
+
+// runReviews has the assistant review the day every evening, and the week
+// and month at their ends (owner request 2026-11-29: "every day agent
+// supposed to review the day and check what I actually did and didn't do").
+func runReviews(ctx context.Context, server *httpapi.Server, command []string) {
+	if len(command) == 0 {
+		return
+	}
+	compose := func(ctx context.Context, prompt string) (string, error) {
+		askCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		output, err := exec.CommandContext(askCtx, command[0], append(append([]string{}, command[1:]...), prompt)...).Output()
+		if err != nil {
+			return "", fmt.Errorf("review command: %w", err)
+		}
+		return string(output), nil
+	}
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for {
+		if err := server.WriteReviews(ctx, compose, time.Now().UTC()); err != nil {
+			log.Printf("reviews: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
