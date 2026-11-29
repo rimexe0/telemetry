@@ -177,6 +177,10 @@ public struct Session: Codable, Equatable {
     public var endedAt: Date?
     public var urgentAt: Date?
     public var task: String?
+    /// What each stretch of the pomodoro (about three minutes) was mostly
+    /// spent on: "task", "other", "distraction" or "none". Sent in a work
+    /// session's wind-down and break, for the break screen's drops.
+    public var drops: [String]?
     public init(id: Int64, kind: String, taskId: Int64? = nil, phase: String? = nil, startedAt: Date? = nil, workEnd: Date? = nil,
                 breakEnd: Date? = nil, half: Bool? = nil, number: Int? = nil, longBreak: Bool? = nil) {
         self.id = id
@@ -191,7 +195,7 @@ public struct Session: Codable, Equatable {
         self.longBreak = longBreak
     }
     enum CodingKeys: String, CodingKey {
-        case id, kind, phase, half, number, task
+        case id, kind, phase, half, number, task, drops
         case taskId = "task_id", startedAt = "started_at", workEnd = "work_end", breakEnd = "break_end"
         case phaseEnd = "phase_end", longBreak = "long_break", backdatedFrom = "backdated_from", windDown = "wind_down"
         case endedAt = "ended_at", urgentAt = "urgent_at"
