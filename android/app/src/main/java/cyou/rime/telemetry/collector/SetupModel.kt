@@ -10,7 +10,7 @@ enum class SetupScreen(val title: String, val numbered: Boolean = true) {
     GOALS("Goals"),
     TASKS("Tasks"),
     HABITS("Your habits"),
-    EARNING("Earning"),
+    EARNING("Distractions"),
     READY("Ready", numbered = false);
 
     /** "Setup · 2 of 6", or empty for Ready. */

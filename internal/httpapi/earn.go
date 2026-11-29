@@ -240,7 +240,95 @@ func (s *Server) earnBody(ctx context.Context, state earn.State, now time.Time) 
 			state.Question = &copy
 		}
 	}
+	if cur := state.Session; cur != nil && cur.Kind == earn.SessionWork && (cur.Phase == policy.EarnBreak || cur.Phase == policy.EarnWindDown) {
+		drops, err := s.sessionDrops(ctx, cur.Session, state.Settings.WorkMinutes, now)
+		if err != nil {
+			return state, err
+		}
+		copy := *cur
+		copy.Drops = drops
+		state.Session = &copy
+	}
 	return state, nil
+}
+
+// dropMinutes is the stretch of a pomodoro one drop on the break screen
+// stands for.
+const dropMinutes = 3
+
+// sessionDrops says, for each stretch of a work session, what most of it
+// was spent on: the task's own apps and sites, something else, a
+// distraction, or nothing recorded.
+func (s *Server) sessionDrops(ctx context.Context, session earn.Session, work int, now time.Time) ([]string, error) {
+	from, to := session.StartedAt, session.OpenEnd(work)
+	if to.After(now) {
+		to = now
+	}
+	if !to.After(from) {
+		return nil, nil
+	}
+	records, _, err := s.repository.ActivityRecords(ctx, from.Add(-30*time.Minute), to)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := s.repository.ListActivityLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	summary := store.LabelsForSummary(labels)
+	known := map[string]bool{}
+	if earns, ok := s.earnStore(); ok && session.TaskID != nil {
+		targets, err := earns.TaskTargets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, target := range targets {
+			if target.TaskID == *session.TaskID {
+				known[target.Kind+":"+strings.ToLower(target.Value)] = true
+			}
+		}
+	}
+	stretch := time.Duration(dropMinutes) * time.Minute
+	count := int((to.Sub(from) + stretch - 1) / stretch)
+	totals := make([]map[string]float64, count)
+	for i := range totals {
+		totals[i] = map[string]float64{}
+	}
+	for _, segment := range activity.Build(records, from, to).Segments {
+		kind, key := "other", "app:"+strings.ToLower(segment.App)
+		if segment.Domain != "" {
+			key = "site:" + strings.ToLower(segment.Domain)
+		}
+		switch {
+		case activity.LabelFor(summary, segment) == "distraction":
+			kind = "distraction"
+		case known[key]:
+			kind = "task"
+		}
+		for i := 0; i < count; i++ {
+			a, b := from.Add(time.Duration(i)*stretch), from.Add(time.Duration(i+1)*stretch)
+			if segment.Start.After(a) {
+				a = segment.Start
+			}
+			if segment.End.Before(b) {
+				b = segment.End
+			}
+			if b.After(a) {
+				totals[i][kind] += b.Sub(a).Minutes()
+			}
+		}
+	}
+	drops := make([]string, count)
+	for i, total := range totals {
+		best := 0.0
+		drops[i] = "none"
+		for _, kind := range []string{"task", "other", "distraction"} {
+			if total[kind] > best {
+				drops[i], best = kind, total[kind]
+			}
+		}
+	}
+	return drops, nil
 }
 
 func (s *Server) needEarn(writer http.ResponseWriter, request *http.Request) (store.EarnStore, bool) {

@@ -5,6 +5,10 @@ import Foundation
 public enum Demo {
     public static let scenarios = ["work", "winddown", "break", "plan", "idle", "free", "dead", "gate", "offline"]
 
+    /// A made-up pomodoro: mostly the task, a stretch elsewhere, one
+    /// distraction, one stretch with nothing recorded.
+    public static let sampleDrops = ["task", "task", "other", "task", "distraction", "task", "none", "task"]
+
     public static func answer(_ scenario: String, now: Date) -> DeviceNow {
         let minute: TimeInterval = 60
         var earn = EarnState()
@@ -34,6 +38,7 @@ public enum Demo {
             var session = Session(id: 41, kind: "work", taskId: 3, phase: scenario == "work" ? "work" : "wind_down", startedAt: started,
                                   workEnd: workEnd, breakEnd: workEnd.addingTimeInterval(5 * minute), half: false, number: 3, longBreak: false)
             session.phaseEnd = workEnd
+            if scenario == "winddown" { session.drops = sampleDrops }
             earn.session = session
             decision = Decision(mode: "work", reason: "Working on Japanese.", focus: true)
             to = workEnd
@@ -46,10 +51,13 @@ public enum Demo {
                                                     "rabbit_hole": .object(["kind": .string("site"), "name": .string("youtube.com"), "minutes": .number(3)])])
             }
         case "break":
-            let workEnd = now.addingTimeInterval(-1.5 * minute)
+            // Just begun, so the demo shows the screens going black and
+            // the first drops landing.
+            let workEnd = now.addingTimeInterval(-2)
             var session = Session(id: 41, kind: "work", taskId: 3, phase: "break", startedAt: workEnd.addingTimeInterval(-25 * minute),
                                   workEnd: workEnd, breakEnd: workEnd.addingTimeInterval(5 * minute), number: 3)
             session.phaseEnd = session.breakEnd
+            session.drops = sampleDrops
             earn.session = session
             decision = Decision(mode: "break", reason: "Break.", focus: true, rest: true, blockAll: true)
             to = session.breakEnd!

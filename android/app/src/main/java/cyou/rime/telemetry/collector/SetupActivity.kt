@@ -384,7 +384,7 @@ class SetupActivity : ComponentActivity() {
                 HabitLinks(setup)
             }
             SetupScreen.EARNING -> SetupPage(shown, onBack, buttons = { SkipNext(null, next = "Review") { forward() } }) {
-                Small("Suggestions. Only what you switch on is saved.", Modifier.padding(bottom = 8.dp))
+                Small("When they open. Only what you switch on is saved.", Modifier.padding(bottom = 8.dp))
                 EarningEditor(draft, anyHabit, setup, onAnyHabit = ::changeAnyHabit, onChange = ::changeDraft)
             }
             SetupScreen.READY -> {
@@ -398,7 +398,7 @@ class SetupActivity : ComponentActivity() {
                         alreadyOn -> SendingButton("Save", sending) { save(enabled = true) }
                         else -> androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                             SendingButton("Not yet", sending, Modifier.weight(1f), filled = false) { save(enabled = false) }
-                            SendingButton("Turn on earning", sending, Modifier.weight(1f)) { save(enabled = true) }
+                            SendingButton("Turn on earned distractions", sending, Modifier.weight(1f)) { save(enabled = true) }
                         }
                     }
                 }) {

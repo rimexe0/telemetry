@@ -22,7 +22,7 @@ enum class SettingsPage(val title: String) {
     LOCK("Settings lock"),
     DEVICES("Devices"),
     SOURCES("Data sources"),
-    EARNING("Earning"),
+    EARNING("Distractions"),
     HABIT_LINKS("Habit groups and links"),
 }
 
@@ -97,7 +97,7 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     fun saveBedtime(bedtime: Bedtime) = change(SettingsChange.BEDTIME, JSONObject().put("bedtime", bedtime.toJson()), "Bedtime")
 
     /** The earn settings (the config's `earn`), sent as the budget is: into the config as it is now. */
-    fun saveEarn(earn: JSONObject) = change(SettingsChange.EARN, earn, "Earning")
+    fun saveEarn(earn: JSONObject) = change(SettingsChange.EARN, earn, "Distractions")
 
     private fun change(kind: String, payload: JSONObject, label: String) {
         notices.remove(kind)

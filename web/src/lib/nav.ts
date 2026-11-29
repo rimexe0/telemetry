@@ -37,7 +37,7 @@ export const activitySections: { section: ActivitySection; label: string }[] = [
 ];
 
 export const settingsPages: Record<SettingsPage, string> = {
-  earn: 'Earn',
+  earn: 'Distractions',
   budget: 'Budget and costs',
   times: 'Distraction time, bedtime',
   distractions: 'What counts as a distraction',

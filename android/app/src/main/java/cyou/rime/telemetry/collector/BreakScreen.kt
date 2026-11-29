@@ -31,11 +31,12 @@ import java.time.Instant
 /**
  * The break screen (docs/tasks-and-pomodoro.md): while a break runs it covers
  * everything, over the accessibility service when it runs and as an app
- * overlay otherwise. It is drawn with Compose ([BreakOverlay]): a slow sky
- * goes from dusk into night as the break passes, the sun sets and the moon
- * rises, with no numbers to stare at; when the break ends it turns to dawn
- * and fades away. Call, Messages and WhatsApp open those apps, and it steps
- * aside while one of the essentials is in front. "Urgent" ends the break;
+ * overlay otherwise. It is drawn with Compose ([BreakOverlay]): the screen
+ * fades to black, then colour drops land one after another across the break,
+ * one for each stretch of the pomodoro ([BreakPainting]), with no numbers to
+ * stare at; when the break ends it fades away. Call, Messages and WhatsApp
+ * open those apps, and it steps aside while one of the essentials is in
+ * front. "Urgent" ends the break;
  * distractions stay closed. Nothing else appears in a break.
  */
 object BreakScreen {
@@ -49,12 +50,14 @@ object BreakScreen {
 
     /** The break the scene shows: its start and end. */
     internal val span = mutableStateOf<Pair<Instant?, Instant?>>(null to null)
+    /** The break's painting: its drops and their seed. */
+    internal val painting = mutableStateOf(BreakPainting(19, BreakPainting.CALM))
     internal val confirming = mutableStateOf(false)
-    /** The break has ended: the scene turns to dawn and fades, then the window goes. */
+    /** The break has ended: the painting fades, then the window goes. */
     internal val leaving = mutableStateOf(false)
-    /** How long the scene takes to come in: slowly at a break's start, quickly when it comes back after a call. */
-    internal val entrance = mutableIntStateOf(2600)
-    /** Debug builds: draw the sky without the shader, as phones before Android 13 do. */
+    /** How long the screen takes to go dark: slowly at a break's start, quickly when it comes back after a call. */
+    internal val entrance = mutableIntStateOf(1800)
+    /** Debug builds: draw the drops without the shader, as phones before Android 13 do. */
     internal var plain = false
 
     /** When this break was first seen, for a break whose start is not known. */
@@ -64,9 +67,13 @@ object BreakScreen {
     private var shownUntil: Instant? = null
     /** Debug builds: a made-up break, from MainActivity's debug_break extra. */
     private var debugSpan: Pair<Instant, Instant>? = null
+    private var debugPainting: BreakPainting? = null
+    /** The break whose painting is shown, so it stays the same for the whole break. */
+    private var paintedUntil: Instant? = null
     private var debugContext: Context? = null
     private val debugEnd = Runnable {
         debugSpan = null
+        debugPainting = null
         debugContext?.let { EarnRuntime.apply(it) }
     }
 
@@ -115,6 +122,7 @@ object BreakScreen {
         val wantedHost: Any? = service ?: context.applicationContext.takeIf { Settings.canDrawOverlays(it) }
         if (wantedHost == null) return
         span.value = spanOf(now)
+        paint(now)
         if (root != null && host === wantedHost) {
             if (leaving.value) {
                 leaving.value = false
@@ -125,7 +133,7 @@ object BreakScreen {
         remove()
         val hostContext = wantedHost as Context
         val until = span.value.second
-        entrance.intValue = if (until != null && until == shownUntil) 900 else 2600
+        entrance.intValue = if (until != null && until == shownUntil) 900 else 1800
         shownUntil = until
         val lifecycle = OverlayOwner()
         val view = ComposeView(hostContext).apply {
@@ -135,7 +143,7 @@ object BreakScreen {
             setContent { BreakOverlay(actions(hostContext), onUrgent = { EarnActions.urgent(hostContext.applicationContext) }, onGone = { gone(this) }) }
         }
         val type = if (service != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        // Translucent, so the sky can fade in over what was on the screen; it takes every touch all the same.
+        // Translucent, so the screen can fade to black over what was on it; it takes every touch all the same.
         val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -160,7 +168,7 @@ object BreakScreen {
         context.packageManager.getLaunchIntentForPackage(EarnRuntime.WHATSAPP)?.let { launch -> BreakAction("WhatsApp") { open(context, launch) } },
     )
 
-    /** The break is over: dawn, then the window goes. Touches pass through at once. */
+    /** The break is over: the painting fades, then the window goes. Touches pass through at once. */
     private fun leave() {
         if (root == null) return
         if (leaving.value) return
@@ -210,6 +218,21 @@ object BreakScreen {
         return seenAt to until
     }
 
+    /**
+     * The painting for this break. It is kept for the whole break, so it
+     * does not change under the owner's eyes; only before the first drop
+     * lands can the server's drops still replace it.
+     */
+    private fun paint(now: EarnNow) {
+        val next = debugPainting ?: BreakPainting.of(now.state?.session)
+        val (from, until) = span.value
+        val landed = from != null && Duration.between(from, Instant.now()).toMillis() >= (BreakPainting.FIRST_SECONDS * 1000).toLong()
+        if (paintedUntil != until || (!landed && painting.value != next)) {
+            paintedUntil = until
+            painting.value = next
+        }
+    }
+
     private fun withDebug(state: EarnNow): EarnNow {
         val span = debugSpan?.takeIf { Instant.now().isBefore(it.second) } ?: return state
         return state.copy(rest = true, restUntil = span.second)
@@ -218,16 +241,19 @@ object BreakScreen {
     /**
      * Debug builds only (MainActivity's debug_break): shows the break screen
      * for a made-up break of [seconds], already [from] of the way through
-     * (0 to 1). Nothing is recorded or sent.
+     * (0 to 1), painted with [drops] (made-up ones when null). Nothing is
+     * recorded or sent.
      */
-    fun debug(context: Context, seconds: Int, from: Float, plainSky: Boolean) {
+    fun debug(context: Context, seconds: Int, from: Float, plainDrops: Boolean, drops: List<String>?) {
         if (!BuildConfig.DEBUG) return
         val total = seconds.coerceIn(5, 3600) * 1000L
         val now = Instant.now()
         val start = now.minusMillis((total * from.coerceIn(0f, 0.99f)).toLong())
         val end = start.plusMillis(total)
-        plain = plainSky
+        plain = plainDrops
         debugSpan = start to end
+        debugPainting = BreakPainting(19, drops?.ifEmpty { null } ?: BreakPainting.SAMPLE)
+        paintedUntil = null
         debugContext = context.applicationContext
         main.removeCallbacks(debugEnd)
         main.postDelayed(debugEnd, Duration.between(now, end).toMillis())
