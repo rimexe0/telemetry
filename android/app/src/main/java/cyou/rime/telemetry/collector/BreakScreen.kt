@@ -128,6 +128,8 @@ object BreakScreen {
         val density = context.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val frame = FrameLayout(context)
+        // The sky and its round buttons stay their own; the label follows the look (Settings → Look).
+        val panel = cyou.rime.telemetry.collector.ui.LookStore.read(context).style == cyou.rime.telemetry.collector.ui.LookStyle.PANEL
         val skyView = SkyView(context).also { it.span(now.state?.session?.workEnd, now.restUntil) }
         frame.addView(skyView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         sky = skyView
@@ -141,7 +143,7 @@ object BreakScreen {
             text = "BREAK"
             textSize = 12f
             letterSpacing = 0.35f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create(if (panel) Typeface.MONOSPACE else Typeface.SANS_SERIF, Typeface.BOLD)
             setTextColor(Color.argb(200, 255, 255, 255))
             gravity = Gravity.CENTER
         })

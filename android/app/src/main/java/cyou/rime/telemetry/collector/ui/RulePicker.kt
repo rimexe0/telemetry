@@ -22,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -105,12 +107,12 @@ fun RulePicker(habitName: String, current: HabitRule?, latest: RuleFix?, onSave:
         }
     }
 
-    Column(Modifier.fillMaxSize().background(colors.bg).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 24.dp)) {
-        PageHead("Rule", habitName)
+    AppPage("Rule", note = habitName, onBack = onCancel) {
         PanelCard("Go to a place") {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Field(query, "Search by name", Modifier.weight(1f), onDone = { search() }) { query = it }
-                Word(if (searching) "Searching…" else "Search", enabled = !searching) { search() }
+                // While searching the button waits, greyed; no words about it.
+                ActWord("Search", enabled = !searching) { search() }
             }
             searchNote?.let { Small(it, Modifier.padding(top = 4.dp)) }
             found.orEmpty().forEach { place ->
@@ -139,21 +141,20 @@ fun RulePicker(habitName: String, current: HabitRule?, latest: RuleFix?, onSave:
             Labeled("For (min)") { Field(draft.minutes, "Minutes there", Modifier.width(96.dp), number = true) { draft = draft.copy(minutes = it.filter(Char::isDigit).take(3)) } }
         }
         PanelCard("When") {
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Choice("From waking", draft.fromWake, Modifier.weight(1f)) { draft = draft.copy(fromWake = true) }
-                Choice("From a time", !draft.fromWake, Modifier.weight(1f)) { draft = draft.copy(fromWake = false, from = draft.from.ifBlank { "07:00" }) }
+            Segments(listOf(true, false), draft.fromWake, { if (it) "From waking" else "From a time" }, small = true, modifier = Modifier.padding(top = 6.dp)) { wake ->
+                draft = if (wake) draft.copy(fromWake = true) else draft.copy(fromWake = false, from = draft.from.ifBlank { "07:00" })
             }
             if (!draft.fromWake) Labeled("From") { Field(draft.from, "From, HH:MM", Modifier.width(96.dp), time = true) { draft = draft.copy(from = it.take(5)) } }
             Labeled("Until") { Field(draft.until, "Until, HH:MM", Modifier.width(96.dp), time = true) { draft = draft.copy(until = it.take(5)) } }
             if (draft.fromWake) Small("Before the wake shows in the records, the window opens at the end of bedtime.", Modifier.padding(top = 4.dp))
         }
         problem?.let { Small(it, Modifier.padding(top = 4.dp), color = colors.fg) }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Word("Save", bold = true) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton("Cancel", Modifier.weight(1f), filled = false, onClick = onCancel)
+            BigButton("Save", Modifier.weight(1f)) {
                 val (rule, missing) = draft.rule()
                 if (rule != null) onSave(rule) else problem = missing
             }
-            Word("Cancel", onClick = onCancel)
         }
     }
 }
@@ -166,51 +167,13 @@ private fun Labeled(label: String, content: @Composable () -> Unit) {
     }
 }
 
-/** Two square choices side by side, the one in force filled. */
-@Composable
-private fun Choice(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = panelColors()
-    Box(
-        modifier.height(40.dp).background(if (active) colors.fg else colors.panel).border(1.dp, colors.fg)
-            .semantics { selected = active }.clickable(role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = TextStyle(fontFamily = Mono, fontSize = 12.sp, color = if (active) colors.bg else colors.fg, fontWeight = if (active) FontWeight.Bold else null))
-    }
-}
-
-@Composable
-private fun Word(text: String, enabled: Boolean = true, bold: Boolean = false, onClick: () -> Unit) {
-    val colors = panelColors()
-    Text(
-        text,
-        Modifier.heightIn(min = 44.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
-        style = TextStyle(fontFamily = Mono, fontSize = 13.sp, color = colors.fg, textDecoration = TextDecoration.Underline, fontWeight = if (bold) FontWeight.Bold else null),
-    )
-}
-
 @Composable
 private fun Field(value: String, label: String, modifier: Modifier, number: Boolean = false, time: Boolean = false, onDone: () -> Unit = {}, onChange: (String) -> Unit) {
-    val colors = panelColors()
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = modifier.semantics { contentDescription = label }
-            .drawBehind { drawRect(colors.fg, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .padding(top = 10.dp, bottom = 6.dp),
-        singleLine = true,
-        textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = colors.fg),
-        cursorBrush = SolidColor(colors.fg),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = when {
-                number -> KeyboardType.Number
-                time -> KeyboardType.Ascii
-                else -> KeyboardType.Text
-            },
-            imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-    )
+    LineField(value, label, modifier, keyboard = when {
+        number -> KeyboardType.Number
+        time -> KeyboardType.Ascii
+        else -> KeyboardType.Text
+    }, onDone = onDone, onChange = onChange)
 }
 
 /** Sets osmdroid up once: the app's generic name as User-Agent, tiles cached in the app's own cache. */
@@ -257,7 +220,7 @@ private fun PlaceMap(draft: RuleDraft, latest: RuleFix?, onPick: (Double, Double
     val shown = remember { arrayOf<Pair<Double, Double>?>(draft.lat?.let { lat -> draft.lon?.let { lat to it } }) }
     AndroidView(
         factory = { map },
-        modifier = Modifier.fillMaxWidth().height(300.dp).border(1.dp, colors.line).semantics { contentDescription = "Map. Tap to pick the place." },
+        modifier = Modifier.fillMaxWidth().height(300.dp).clip(MaterialTheme.shapes.medium).border(1.dp, colors.line, MaterialTheme.shapes.medium).semantics { contentDescription = "Map. Tap to pick the place." },
         update = { view ->
             view.overlays.clear()
             view.overlays.add(MapEventsOverlay(object : MapEventsReceiver {

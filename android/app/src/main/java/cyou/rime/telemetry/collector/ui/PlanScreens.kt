@@ -1,22 +1,29 @@
 package cyou.rime.telemetry.collector.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,9 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,27 +41,7 @@ import cyou.rime.telemetry.collector.EarnPlans
 import cyou.rime.telemetry.collector.GoalDef
 import cyou.rime.telemetry.collector.PlanItem
 import cyou.rime.telemetry.collector.TaskDef
-import org.json.JSONArray
 import org.json.JSONObject
-
-/** A page with the panel's gutter that scrolls. */
-@Composable
-fun AppScroll(content: @Composable () -> Unit) {
-    val colors = panelColors()
-    Column(Modifier.fillMaxSize().background(colors.bg).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 24.dp)) {
-        content()
-    }
-}
-
-/** A row with a label on the left and a switch-like box on the right. */
-@Composable
-fun ToggleRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.tapRow("$label, ${if (on) "on" else "off"}") { onChange(!on) }, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SquareCheck(on, true)
-        PText(label, size = 15.sp)
-    }
-}
 
 /**
  * The plan: in the evening the day's facts, then tomorrow's plan prefilled;
@@ -77,24 +61,24 @@ fun PlanScreen(
     onSave: (EarnPlan) -> Unit,
     onClose: () -> Unit,
     onEditTasks: () -> Unit,
-) = AppScroll {
+) = AppPage(title, note = dayLabel, onBack = onClose) {
     val colors = panelColors()
     var plan by remember(initial) { mutableStateOf(initial) }
     val byId = tasks.associateBy { it.id }
-    BackWord("‹ Back", onClose)
-    PageHead(title, dayLabel)
     if (review != null) ReviewCard(review, reviewLabel)
     PanelCard(if (review != null) "Tomorrow" else "Today's plan", action = { TinyAction("Tasks", onEditTasks) }) {
         if (initial.suggested && !initial.confirmed) Small("Suggested from your tasks. Change anything, then save.", Modifier.padding(top = 4.dp))
-        ToggleRow("Dead day (rest and recover)", plan.dead) { plan = EarnPlans.withDead(plan, tasks, it) }
+        SwitchRow("Dead day (rest and recover)", plan.dead) { plan = EarnPlans.withDead(plan, tasks, it) }
         plan.items.forEach { item ->
             val task = byId[item.taskId] ?: return@forEach
             val range = EarnPlans.range(task, plan.dead)
             Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     PText(task.title, Modifier.weight(1f), size = 15.sp, weight = FontWeight.Bold)
                     PText(BudgetText.minutes(item.minutes.toDouble()), size = 15.sp)
-                    Small("  ✕", Modifier.clickable(role = Role.Button) { plan = plan.copy(items = plan.items.filter { it.taskId != task.id }) }.padding(4.dp))
+                    IconButton(onClick = { plan = plan.copy(items = plan.items.filter { it.taskId != task.id }) }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Take ${task.title} out of the plan")
+                    }
                 }
                 if (range.last > range.first) Slider(
                     value = item.minutes.toFloat().coerceIn(range.first.toFloat(), range.last.toFloat()),
@@ -103,7 +87,6 @@ fun PlanScreen(
                         plan = plan.copy(items = plan.items.map { if (it.taskId == task.id) it.copy(minutes = minutes) else it })
                     },
                     valueRange = range.first.toFloat()..range.last.toFloat(),
-                    colors = SliderDefaults.colors(thumbColor = colors.fg, activeTrackColor = colors.fg, inactiveTrackColor = colors.soft),
                 )
             }
         }
@@ -111,13 +94,13 @@ fun PlanScreen(
         if (missing.isNotEmpty()) {
             Small("Add", Modifier.padding(top = 12.dp))
             missing.forEach { task ->
-                Row(Modifier.tapRow("Add ${task.title}") {
+                AddButton(task.title) {
                     val minutes = EarnPlans.clamp(task.defaultMinutes.takeIf { it > 0 } ?: task.maxMinutes, task, plan.dead).let { if (plan.dead) task.minMinutes else it }
                     plan = plan.copy(items = plan.items + PlanItem(task.id, minutes))
-                }) { PText("+ ${task.title}", size = 15.sp, color = colors.muted) }
+                }
             }
         }
-        if (tasks.isEmpty()) Small("No tasks yet. Add them under Tasks.", Modifier.padding(top = 8.dp))
+        if (tasks.isEmpty()) Small("No tasks yet. Add them under Tasks.", Modifier.padding(top = 8.dp), color = colors.muted)
     }
     BigButton(saveLabel, enabled = plan.items.isNotEmpty() || plan.dead) { onSave(plan) }
 }
@@ -148,20 +131,12 @@ private fun ReviewCard(day: EarnDay, label: String) {
         facts.forEach { Small(it, Modifier.padding(top = 6.dp)) }
         if (day.unanswered.isNotEmpty()) Small("${day.unanswered.size} session${if (day.unanswered.size == 1) "" else "s"} not answered yet.", Modifier.padding(top = 6.dp))
         day.insight?.let { insight ->
-            Row(Modifier.padding(top = 10.dp)) {
-                Box(Modifier.width(3.dp).heightIn(min = 18.dp).background(panelColors().fg))
+            Row(Modifier.padding(top = 10.dp).height(IntrinsicSize.Min)) {
+                VerticalDivider(Modifier.fillMaxHeight(), thickness = 3.dp, color = MaterialTheme.colorScheme.onSurface)
                 PText(insight, Modifier.padding(start = 8.dp), size = 13.5.sp)
             }
         }
         if (state == null && facts.isEmpty()) PlaceholderLines(3)
-    }
-}
-
-/** An underlined action word at the top of a page. */
-@Composable
-fun BackWord(text: String, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onClick).padding(end = 12.dp, top = 6.dp, bottom = 6.dp)) {
-        PText(text, size = 14.sp, color = panelColors().muted)
     }
 }
 
@@ -173,64 +148,94 @@ class TaskEditing(
     val changeTask: (Long, JSONObject) -> Unit,
 )
 
-private val kinds = listOf(TaskDef.REPEATING to "Repeating", TaskDef.PROGRESSING to "Ongoing", TaskDef.ONE_OFF to "Once")
-private val dayNames = listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 0 to "S")
-
 /**
- * Goals and tasks, simple by default: a name, its goal, how often, and the
+ * Goals and tasks, simple by default: a name, how often, its goal and the
  * usual minutes. The rest of the numbers are under Advanced.
  */
 @Composable
-fun TasksScreen(goals: List<GoalDef>, tasks: List<TaskDef>, notice: String?, editing: TaskEditing, onClose: () -> Unit) = AppScroll {
-    val colors = panelColors()
-    BackWord("‹ Today", onClose)
-    PageHead("Tasks")
-    if (notice != null) Small(notice, Modifier.padding(bottom = 8.dp))
+fun TasksScreen(goals: List<GoalDef>, tasks: List<TaskDef>, notice: String?, editing: TaskEditing, onClose: () -> Unit) = AppPage("Tasks", onBack = onClose) {
+    Notice(notice, Modifier.padding(bottom = 8.dp))
+    PanelCard("Tasks") {
+        TaskList(tasks, goals, onAdd = editing.addTask, onChange = editing.changeTask)
+    }
+    PanelCard("Goals") {
+        GoalList(goals, onAdd = editing.addGoal, onServes = { id, serves -> editing.changeGoal(id, JSONObject().put("serves", org.json.JSONArray(serves))) },
+            onRemove = { id -> editing.changeGoal(id, JSONObject().put("archived", true)) })
+    }
+}
+
+/** The tasks, each opening its editor in place; a last row adds one. */
+@Composable
+fun TaskList(tasks: List<TaskDef>, goals: List<GoalDef>, onAdd: (TaskDef) -> Unit, onChange: (Long, JSONObject) -> Unit) {
     var open by remember { mutableStateOf<Long?>(null) }
     var adding by remember { mutableStateOf(false) }
-    PanelCard("Tasks") {
-        tasks.filter { !it.archived }.sortedWith(compareBy({ it.position }, { it.id })).forEach { task ->
-            if (open == task.id) {
-                TaskEditor(task, goals, onCancel = { open = null }, onSave = { changed ->
-                    open = null
-                    val change = diff(task, changed)
-                    if (change.length() > 0) editing.changeTask(task.id, change)
-                }, onRemove = {
-                    open = null
-                    editing.changeTask(task.id, JSONObject().put("archived", true))
-                })
-            } else {
-                Column(Modifier.tapRow("Edit ${task.title}") { open = task.id }.padding(vertical = 8.dp)) {
-                    PText(task.title, size = 15.sp, weight = FontWeight.Bold)
-                    Small(summary(task, goals))
+    val shown = tasks.filter { !it.archived }.sortedWith(compareBy({ it.position }, { it.id }))
+    shown.forEachIndexed { index, task ->
+        if (open == task.id) {
+            TaskEditor(task, goals, onCancel = { open = null }, onSave = { changed ->
+                open = null
+                val change = diff(task, changed)
+                if (change.length() > 0) onChange(task.id, change)
+            }, onRemove = {
+                open = null
+                onChange(task.id, JSONObject().put("archived", true))
+            })
+        } else {
+            Column(Modifier.tapRow("Edit ${task.title}") { open = task.id; adding = false }.padding(vertical = 8.dp)) {
+                PText(task.title, size = 15.sp, weight = FontWeight.Bold)
+                Small(summary(task, goals))
+            }
+        }
+        if (index < shown.lastIndex) RowRule()
+    }
+    if (adding) {
+        TaskEditor(newTask(tasks), goals, onCancel = { adding = false }, onSave = {
+            adding = false
+            if (it.title.isNotBlank()) onAdd(it)
+        }, onRemove = null)
+    } else AddButton("Add task") { adding = true; open = null }
+}
+
+/** The goals, what each serves, and a field to add one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GoalList(goals: List<GoalDef>, onAdd: (String) -> Unit, onServes: (Long, List<Long>) -> Unit, onRemove: (Long) -> Unit, empty: String = "") {
+    var newGoal by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf<Long?>(null) }
+    val active = goals.filter { !it.archived }
+    if (active.isEmpty() && empty.isNotEmpty()) Small(empty, Modifier.padding(vertical = 10.dp))
+    active.forEachIndexed { index, goal ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                PText(goal.title, size = 15.sp)
+                val serves = goal.serves.mapNotNull { id -> active.firstOrNull { it.id == id }?.title }
+                if (serves.isNotEmpty()) Small("serves " + serves.joinToString(", "))
+            }
+            // What it serves: the other goals, picked by tapping.
+            if (active.size > 1) TextButton(onClick = { open = if (open == goal.id) null else goal.id }, shape = buttonShape()) { Text("Serves") }
+            IconButton(onClick = { onRemove(goal.id) }) { Icon(Icons.Filled.Close, contentDescription = "Remove ${goal.title}") }
+        }
+        AnimatedVisibility(open == goal.id) {
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                active.filter { it.id != goal.id }.forEach { other ->
+                    val on = other.id in goal.serves
+                    Chip(other.title, on) { onServes(goal.id, if (on) goal.serves - other.id else goal.serves + other.id) }
                 }
             }
         }
-        if (adding) {
-            TaskEditor(newTask(tasks), goals, onCancel = { adding = false }, onSave = {
-                adding = false
-                if (it.title.isNotBlank()) editing.addTask(it)
-            }, onRemove = null)
-        } else Row(Modifier.tapRow("Add a task") { adding = true }) { PText("+ Add a task", Modifier.padding(top = 10.dp), size = 15.sp, color = colors.muted) }
+        if (index < active.lastIndex) RowRule()
     }
-    PanelCard("Goals") {
-        var newGoal by remember { mutableStateOf("") }
-        goals.filter { !it.archived }.forEach { goal ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                PText(goal.title, Modifier.weight(1f), size = 15.sp)
-                val serves = goal.serves.mapNotNull { id -> goals.firstOrNull { it.id == id }?.title }
-                if (serves.isNotEmpty()) Small("→ " + serves.joinToString(", "))
-                Small("  ✕", Modifier.clickable(role = Role.Button) { editing.changeGoal(goal.id, JSONObject().put("archived", true)) }.padding(4.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Field(newGoal, "New goal", Modifier.weight(1f)) { newGoal = it }
-            TinyAction("Add") {
-                if (newGoal.isNotBlank()) editing.addGoal(newGoal.trim())
-                newGoal = ""
-            }
-        }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LineField(newGoal, "Add a goal…", Modifier.weight(1f), onDone = {
+            if (newGoal.isNotBlank()) onAdd(newGoal.trim())
+            newGoal = ""
+        }) { newGoal = it.take(100) }
+        TextButton(onClick = {
+            if (newGoal.isNotBlank()) onAdd(newGoal.trim())
+            newGoal = ""
+        }, enabled = newGoal.isNotBlank(), shape = buttonShape()) { Text("Add") }
     }
+    if (active.size == 1) Small("Pick goals this one helps, after you add a few.", Modifier.padding(top = 4.dp))
 }
 
 private fun summary(task: TaskDef, goals: List<GoalDef>): String {
@@ -255,89 +260,87 @@ private fun diff(before: TaskDef, after: TaskDef): JSONObject {
     return change
 }
 
+/** How often a task comes, as the editor offers it. */
+private enum class Often(val label: String) { EVERY_DAY("Every day"), SOME_DAYS("Some days"), ONCE("Once") }
+
+private val dayNames = listOf(1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 0 to "S")
+
+/** A label, the value on the right, and a slider in steps of five minutes. */
 @Composable
-private fun Field(value: String, placeholder: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
-    val colors = panelColors()
-    Box(modifier.border(1.dp, colors.line).padding(horizontal = 8.dp, vertical = 10.dp)) {
-        if (value.isEmpty()) PText(placeholder, size = 15.sp, color = colors.muted)
-        BasicTextField(value, onChange, Modifier.fillMaxWidth(), singleLine = true,
-            textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = colors.fg), cursorBrush = SolidColor(colors.fg))
+private fun MinutesSlider(label: String, value: Int, range: IntRange, zeroLabel: String? = null, onChange: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PText(label, Modifier.weight(1f), size = 14.sp)
+            PText(if (value == 0 && zeroLabel != null) zeroLabel else BudgetText.minutes(value.toDouble()), size = 14.sp)
+        }
+        Slider(
+            value = value.toFloat().coerceIn(range.first.toFloat(), range.last.toFloat()),
+            onValueChange = { onChange((Math.round(it / EarnPlans.STEP) * EarnPlans.STEP).coerceIn(range.first, range.last)) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+        )
     }
 }
 
+/**
+ * One task: its name, how often (every day, some days, once), its goal and
+ * the usual minutes. The minimum, the maximum, the levels and whether it
+ * has no end are under Advanced.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
-    val colors = panelColors()
-    Box(Modifier.heightIn(min = 36.dp).background(if (on) colors.fg else colors.panel).border(1.dp, colors.fg)
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        PText(text, size = 13.sp, color = if (on) colors.bg else colors.fg)
-    }
-}
-
-/** − 50 min + */
-@Composable
-private fun Minutes(label: String, value: Int, onChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        PText(label, Modifier.weight(1f), size = 14.sp)
-        Chip("−", false) { onChange((value - EarnPlans.STEP).coerceAtLeast(0)) }
-        PText(BudgetText.minutes(value.toDouble()), Modifier.width(112.dp).padding(horizontal = 8.dp), size = 14.sp, maxLines = 1)
-        Chip("+", false) { onChange(value + EarnPlans.STEP) }
-    }
-}
-
-@Composable
-private fun TaskEditor(task: TaskDef, goals: List<GoalDef>, onCancel: () -> Unit, onSave: (TaskDef) -> Unit, onRemove: (() -> Unit)?) {
-    val colors = panelColors()
+fun TaskEditor(task: TaskDef, goals: List<GoalDef>, onCancel: () -> Unit, onSave: (TaskDef) -> Unit, onRemove: (() -> Unit)?) {
     var draft by remember(task.id) { mutableStateOf(task) }
     var advanced by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).border(1.dp, colors.line).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Field(draft.title, "What is the task?") { draft = draft.copy(title = it) }
-        val active = goals.filter { !it.archived }
-        if (active.isNotEmpty()) {
-            Small("Goal")
-            FlowChips(listOf<Pair<Long?, String>>(null to "None") + active.map { it.id to it.title }, draft.goalId) { draft = draft.copy(goalId = it) }
-        }
-        Small("How often")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { kinds.forEach { (kind, label) -> Chip(label, draft.kind == kind) { draft = draft.copy(kind = kind) } } }
-        if (draft.kind == TaskDef.REPEATING) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            dayNames.forEach { (day, letter) ->
-                val on = draft.weekdays.isEmpty() || day in draft.weekdays
-                Chip(letter, on) {
-                    val current = if (draft.weekdays.isEmpty()) (0..6).toSet() else draft.weekdays.toSet()
-                    val next = if (day in current) current - day else current + day
-                    draft = draft.copy(weekdays = if (next.size == 7 || next.isEmpty()) emptyList() else next.sorted())
+    val often = when {
+        draft.kind == TaskDef.ONE_OFF -> Often.ONCE
+        draft.kind == TaskDef.REPEATING && draft.weekdays.isNotEmpty() -> Often.SOME_DAYS
+        else -> Often.EVERY_DAY
+    }
+    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineField(draft.title, "What is the task?", Modifier.fillMaxWidth()) { draft = draft.copy(title = it.take(100)) }
+            Segments(Often.entries, often, { it.label }, small = true) { next ->
+                draft = when (next) {
+                    Often.EVERY_DAY -> draft.copy(kind = if (draft.kind == TaskDef.PROGRESSING) TaskDef.PROGRESSING else TaskDef.REPEATING, weekdays = emptyList())
+                    Often.SOME_DAYS -> draft.copy(kind = TaskDef.REPEATING, weekdays = draft.weekdays.ifEmpty { listOf(1, 2, 3, 4, 5) })
+                    Often.ONCE -> draft.copy(kind = TaskDef.ONE_OFF, weekdays = emptyList())
                 }
             }
+            if (often == Often.SOME_DAYS) {
+                MultiSegments(dayNames.map { it.first }, draft.weekdays.toSet(), { day -> dayNames.first { it.first == day }.second }) { next ->
+                    draft = draft.copy(weekdays = if (next.size == 7) emptyList() else next.sorted())
+                }
+            }
+            val active = goals.filter { !it.archived }
+            if (active.isNotEmpty()) {
+                Small("Goal")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("None", draft.goalId == null) { draft = draft.copy(goalId = null) }
+                    active.forEach { goal -> Chip(goal.title, draft.goalId == goal.id) { draft = draft.copy(goalId = goal.id) } }
+                }
+            }
+            MinutesSlider("Usually", draft.defaultMinutes, EarnPlans.STEP..240) { draft = draft.copy(defaultMinutes = it, maxMinutes = maxOf(draft.maxMinutes, it)) }
+            TextButton(onClick = { advanced = !advanced }, shape = buttonShape()) {
+                Text("Advanced: minimum, maximum, levels")
+                Icon(if (advanced) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, contentDescription = null)
+            }
+            AnimatedVisibility(advanced) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (often == Often.EVERY_DAY) SwitchRow("No end: minutes add up over time", draft.kind == TaskDef.PROGRESSING) {
+                        draft = draft.copy(kind = if (it) TaskDef.PROGRESSING else TaskDef.REPEATING)
+                    }
+                    MinutesSlider("Bare minimum (dead day)", draft.minMinutes, 0..draft.maxMinutes.coerceAtLeast(EarnPlans.STEP)) { draft = draft.copy(minMinutes = minOf(it, draft.maxMinutes)) }
+                    MinutesSlider("Most", draft.maxMinutes, EarnPlans.STEP..480) { draft = draft.copy(maxMinutes = maxOf(it, draft.minMinutes), defaultMinutes = minOf(draft.defaultMinutes, maxOf(it, draft.minMinutes))) }
+                    MinutesSlider("Level 2 at", draft.level2Minutes ?: 0, 0..draft.maxMinutes.coerceAtLeast(EarnPlans.STEP), zeroLabel = "follows the day") { draft = draft.copy(level2Minutes = it.takeIf { m -> m > 0 }) }
+                    MinutesSlider("Level 3 at", draft.level3Minutes ?: 0, 0..draft.maxMinutes.coerceAtLeast(EarnPlans.STEP), zeroLabel = "follows the day") { draft = draft.copy(level3Minutes = it.takeIf { m -> m > 0 }) }
+                    LineField(draft.notes, "Notes", Modifier.fillMaxWidth()) { draft = draft.copy(notes = it.take(500)) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                BigButton("Cancel", Modifier.weight(1f), filled = false, onClick = onCancel)
+                BigButton("Save", Modifier.weight(1f), enabled = draft.title.isNotBlank()) { onSave(draft.copy(title = draft.title.trim())) }
+            }
+            if (onRemove != null) TextButton(onClick = onRemove, shape = buttonShape()) { Text("Remove this task") }
         }
-        Minutes("Usually", draft.defaultMinutes) { draft = draft.copy(defaultMinutes = it, maxMinutes = maxOf(draft.maxMinutes, it)) }
-        Row(Modifier.tapRow(if (advanced) "Hide advanced" else "Advanced") { advanced = !advanced }) {
-            Small(if (advanced) "Advanced ▾" else "Advanced ▸", Modifier.padding(top = 8.dp))
-        }
-        if (advanced) {
-            Minutes("Bare minimum (dead day)", draft.minMinutes) { draft = draft.copy(minMinutes = minOf(it, draft.maxMinutes)) }
-            Minutes("Most", draft.maxMinutes) { draft = draft.copy(maxMinutes = maxOf(it, draft.minMinutes)) }
-            Minutes("Level 2 at", draft.level2Minutes ?: 0) { draft = draft.copy(level2Minutes = it.takeIf { m -> m > 0 }) }
-            Minutes("Level 3 at", draft.level3Minutes ?: 0) { draft = draft.copy(level3Minutes = it.takeIf { m -> m > 0 }) }
-            Small("Level 2 and 3 at 0 min follow the day's target.")
-            Field(draft.notes, "Notes") { draft = draft.copy(notes = it) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BigButton("Save", Modifier.weight(1f), enabled = draft.title.isNotBlank()) { onSave(draft.copy(title = draft.title.trim())) }
-            BigButton("Cancel", Modifier.weight(1f), filled = false, onClick = onCancel)
-        }
-        if (onRemove != null) Row(Modifier.tapRow("Remove ${task.title}") { onRemove() }) { Small("Remove this task", Modifier.padding(top = 6.dp)) }
     }
 }
-
-@Composable
-private fun FlowChips(options: List<Pair<Long?, String>>, selected: Long?, onSelect: (Long?) -> Unit) {
-    // A few per row; goals are few.
-    options.chunked(3).forEach { row ->
-        Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row.forEach { (id, label) -> Chip(label, selected == id) { onSelect(id) } }
-        }
-    }
-}
-
-@Suppress("unused")
-private fun JSONArray.ids(): List<Long> = (0 until length()).map { optLong(it) }

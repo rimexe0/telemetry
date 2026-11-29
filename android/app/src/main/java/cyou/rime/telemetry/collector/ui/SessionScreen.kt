@@ -34,6 +34,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +117,22 @@ private val Calm = Color(0xFF8FB8FF)
 @Composable
 fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?, now: Instant, handlers: SessionHandlers) {
     BackHandler { handlers.close() }
+    // The sky is always dark: light bar icons over it, whatever the look; the look's own come back after.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val status = bars?.isAppearanceLightStatusBars
+        val navigation = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (bars != null && status != null && navigation != null) {
+                bars.isAppearanceLightStatusBars = status
+                bars.isAppearanceLightNavigationBars = navigation
+            }
+        }
+    }
     val task = EarnText.taskTitle(earn, session.taskId)
     // The motes rise once when the screen opens, and settle when the work ends.
     val entry = remember { Animatable(0f) }
@@ -143,15 +172,14 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
                 Center(session, task, clock, entry.value)
             }
             if (session.working) {
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .semantics { contentDescription = "Done: $task is done for today" }
-                        .clickable(role = Role.Button) { handlers.done(session) },
-                    contentAlignment = Alignment.Center,
+                OutlinedButton(
+                    onClick = { handlers.done(session) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics { contentDescription = "Done: $task is done for today" },
+                    shape = RoundedCornerShape(26.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White.copy(alpha = 0.06f), contentColor = Color.White),
                 ) {
-                    Text("Done", style = TextStyle(color = Color.White, fontSize = 16.sp, letterSpacing = 0.06.em))
+                    Text("Done", style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp, letterSpacing = 0.06.em))
                 }
             }
         }
@@ -170,12 +198,14 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
 private fun TopBar(handlers: SessionHandlers, session: EarnSession) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("‹", Modifier.size(44.dp).clickable(role = Role.Button) { handlers.close() }.padding(top = 4.dp),
-            style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 26.sp))
+        IconButton(onClick = handlers.close, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White.copy(alpha = 0.7f))) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
         Box(Modifier.weight(1f))
         if (!session.resting) Box {
-            Text("⋯", Modifier.size(44.dp).semantics { contentDescription = "More" }.clickable(role = Role.Button) { menu = true }.padding(top = 6.dp),
-                style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 22.sp, textAlign = TextAlign.Center))
+            IconButton(onClick = { menu = true }, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White.copy(alpha = 0.5f))) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "More")
+            }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Stop") }, onClick = {
                     menu = false
@@ -197,8 +227,7 @@ private fun Center(session: EarnSession, task: String, now: Instant, entry: Floa
             session.kind == "free" -> "FREE TIME"
             else -> "OPEN${if (session.grayscale) " · GRAYSCALE" else ""}"
         }
-        if (label.isNotEmpty()) Text(label, style = TextStyle(color = Color.White.copy(alpha = 0.55f * alpha), fontSize = 11.5.sp, letterSpacing = 0.3.em,
-            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold))
+        if (label.isNotEmpty()) Text(label, color = Color.White.copy(alpha = 0.55f * alpha), style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, letterSpacing = 0.3.em))
         if (!session.resting) {
             Text(EarnText.clock(session.workEnd, now), Modifier.padding(top = 10.dp),
                 style = TextStyle(color = Color.White.copy(alpha = alpha), fontSize = 64.sp, fontWeight = FontWeight.ExtraLight, letterSpacing = (-0.02).em))
@@ -220,27 +249,30 @@ private fun BoxScope.QuestionSheet(question: EarnQuestion?, handlers: SessionHan
         exit = slideOutVertically(tween(600)) { it } + fadeOut(tween(600)),
     ) {
         val asked = question ?: return@AnimatedVisibility
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Color(0xF2151622))
-                .verticalScroll(rememberScrollState()).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+        val sheet = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        Surface(Modifier.fillMaxWidth(), shape = sheet, color = Color(0xF2151622), contentColor = Color.White) { Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars)
                 .padding(horizontal = 22.dp, vertical = 20.dp),
         ) {
             Text("Was this for ${asked.task.ifBlank { "the task" }}?", style = TextStyle(color = Color.White, fontSize = 19.sp))
             val insights = asked.insights
             val items = insights?.items?.ifEmpty { null } ?: asked.seen
             if (items.isNotEmpty()) {
-                Text("WHAT THIS SESSION SAW", Modifier.padding(top = 14.dp, bottom = 6.dp),
-                    style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp, letterSpacing = 0.2.em, fontFamily = FontFamily.Monospace))
+                Text("WHAT THIS SESSION SAW", Modifier.padding(top = 14.dp, bottom = 6.dp), color = Color.White.copy(alpha = 0.5f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, letterSpacing = 0.2.em))
                 val most = items.maxOf { it.minutes }.coerceAtLeast(1.0)
                 items.take(5).forEach { item ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(item.name, Modifier.weight(1f), style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp), maxLines = 1)
-                        Box(Modifier.weight(0.6f).padding(horizontal = 8.dp)) {
-                            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
-                                drawRect(Color.White.copy(alpha = 0.1f))
-                                drawRect(if (item.onTask == false) Dusk else Teal, size = Size(size.width * (item.minutes / most).toFloat(), size.height))
-                            }
-                        }
+                        LinearProgressIndicator(
+                            progress = { (item.minutes / most).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.weight(0.6f).padding(horizontal = 8.dp).height(4.dp),
+                            color = if (item.onTask == false) Dusk else Teal,
+                            trackColor = Color.White.copy(alpha = 0.1f),
+                            strokeCap = if (isPanel()) StrokeCap.Butt else StrokeCap.Round,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                        )
                         Text(BudgetText.minutes(item.minutes), style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = 12.5.sp, fontFamily = FontFamily.Monospace))
                     }
                 }
@@ -257,18 +289,18 @@ private fun BoxScope.QuestionSheet(question: EarnQuestion?, handlers: SessionHan
             }
             Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((word, value) in listOf("Yes" to "yes", "Partly" to "partly", "No" to "no")) {
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp))
-                            .background(Color.White.copy(alpha = if (value == "yes") 0.16f else 0.07f))
-                            .clickable(role = Role.Button) {
-                                answered = asked.sessionId
-                                handlers.answer(asked.sessionId, value)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(word, style = TextStyle(color = Color.White, fontSize = 15.sp)) }
+                    FilledTonalButton(
+                        onClick = {
+                            answered = asked.sessionId
+                            handlers.answer(asked.sessionId, value)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(23.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = if (value == "yes") 0.16f else 0.07f), contentColor = Color.White),
+                    ) { Text(word, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)) }
                 }
             }
-        }
+        } }
     }
 }
 

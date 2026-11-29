@@ -28,6 +28,11 @@ data class HabitEdit(
     val rule: HabitRule? = null,
     /** Removes the habit's rule, for [CHANGE]. */
     val clearRule: Boolean = false,
+    /** The habit's group, for [CHANGE]: a name, "" for none, null when unchanged. */
+    val group: String? = null,
+    /** The goal and task it is tied to, for [CHANGE]: an id, 0 for none, null when unchanged. */
+    val goalId: Long? = null,
+    val taskId: Long? = null,
 ) {
     companion object {
         const val ADD = "add"
@@ -47,6 +52,9 @@ data class HabitEdit(
             archived?.let { put("archived", it) }
             rule?.let { put("rule", it.toJson()) }
             if (clearRule && rule == null) put("rule", JSONObject.NULL)
+            group?.let { put("group", it) }
+            goalId?.let { put("goal_id", if (it > 0) it else JSONObject.NULL) }
+            taskId?.let { put("task_id", if (it > 0) it else JSONObject.NULL) }
         }.toString())
     }
 }
@@ -94,11 +102,12 @@ class EditQueue(private val store: TickStore) {
     }
 
     @Synchronized
-    fun change(habitId: Long, name: String? = null, weekdays: List<Int>? = null, archived: Boolean? = null, rule: HabitRule? = null, clearRule: Boolean = false): HabitEdit {
+    fun change(habitId: Long, name: String? = null, weekdays: List<Int>? = null, archived: Boolean? = null, rule: HabitRule? = null, clearRule: Boolean = false,
+               group: String? = null, goalId: Long? = null, taskId: Long? = null): HabitEdit {
         val state = load()
         val id = state.resolved[habitId] ?: habitId
         val edit = HabitEdit(UUID.randomUUID().toString(), HabitEdit.CHANGE, id, name = name, weekdays = weekdays, archived = archived,
-            rule = rule, clearRule = clearRule && rule == null)
+            rule = rule, clearRule = clearRule && rule == null, group = group?.trim(), goalId = goalId, taskId = taskId)
         save(state.copy(entries = state.entries + edit))
         return edit
     }
@@ -194,6 +203,9 @@ class EditQueue(private val store: TickStore) {
                             weekdays = edit.weekdays?.toSet() ?: habit.weekdays,
                             archived = edit.archived ?: habit.archived,
                             rule = if (edit.clearRule) null else edit.rule ?: habit.rule,
+                            group = edit.group ?: habit.group,
+                            goalId = edit.goalId?.let { if (it > 0) it else null } ?: if (edit.goalId == null) habit.goalId else null,
+                            taskId = edit.taskId?.let { if (it > 0) it else null } ?: if (edit.taskId == null) habit.taskId else null,
                         )
                     }
                 }
@@ -217,6 +229,9 @@ class EditQueue(private val store: TickStore) {
                     edit.reasons?.let { put("reasons", JSONArray(it)) }
                     edit.rule?.let { put("rule", it.toJson()) }
                     if (edit.clearRule) put("clear_rule", true)
+                    edit.group?.let { put("group", it) }
+                    edit.goalId?.let { put("goal_id", it) }
+                    edit.taskId?.let { put("task_id", it) }
                 })
             })
             .put("resolved", JSONObject().apply { for ((from, to) in resolved) put(from.toString(), to) })
@@ -239,6 +254,9 @@ class EditQueue(private val store: TickStore) {
                         reasons = item.optJSONArray("reasons")?.let { lines -> (0 until lines.length()).map { lines.getString(it) } },
                         rule = HabitRule.parse(item.optJSONObject("rule")),
                         clearRule = item.optBoolean("clear_rule"),
+                        group = if (item.has("group")) item.getString("group") else null,
+                        goalId = if (item.has("goal_id")) item.getLong("goal_id") else null,
+                        taskId = if (item.has("task_id")) item.getLong("task_id") else null,
                     )
                 }.getOrNull()
             }
