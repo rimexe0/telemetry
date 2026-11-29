@@ -28,6 +28,11 @@ data class EarnTask(
     val nextLevelIn: Double,
     val done: Boolean,
     val started: Boolean,
+    /** The task's range and kind, as the server sends them with the state. */
+    val min: Int = 0,
+    val max: Int = 0,
+    val kind: String = "",
+    val goalId: Long? = null,
 )
 
 data class EarnGate(val met: Boolean, val needs: List<String>)
@@ -125,6 +130,8 @@ data class EarnState(
     /** Whether a window can open now, and why not. */
     val canOpen: Boolean? = null,
     val openReason: String = "",
+    /** Today's plan as the server holds it. */
+    val plan: org.json.JSONObject? = null,
 ) {
     /** Every task of the plan is done and the day is not dead. */
     val allDone: Boolean get() = tasks.isNotEmpty() && tasks.all { it.done }
@@ -166,6 +173,7 @@ object Earn {
             suggested = earn.optBoolean("suggested"),
             canOpen = if (earn.has("can_open") && !earn.isNull("can_open")) earn.optBoolean("can_open") else null,
             openReason = earn.optString("open_reason"),
+            plan = earn.optJSONObject("plan"),
         )
     }
 
@@ -182,6 +190,10 @@ object Earn {
             nextLevelIn = item.optDouble("next_level_in", 0.0).finite(),
             done = item.optBoolean("done"),
             started = item.optBoolean("started"),
+            min = item.optInt("min"),
+            max = item.optInt("max"),
+            kind = item.optString("kind"),
+            goalId = if (item.has("goal_id") && !item.isNull("goal_id")) item.optLong("goal_id") else null,
         )
     }
 

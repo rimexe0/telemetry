@@ -280,7 +280,7 @@ private fun Minutes(label: String, value: Int, onChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         PText(label, Modifier.weight(1f), size = 14.sp)
         Chip("−", false) { onChange((value - EarnPlans.STEP).coerceAtLeast(0)) }
-        PText(BudgetText.minutes(value.toDouble()), Modifier.width(84.dp).padding(horizontal = 8.dp), size = 14.sp)
+        PText(BudgetText.minutes(value.toDouble()), Modifier.width(112.dp).padding(horizontal = 8.dp), size = 14.sp, maxLines = 1)
         Chip("+", false) { onChange(value + EarnPlans.STEP) }
     }
 }

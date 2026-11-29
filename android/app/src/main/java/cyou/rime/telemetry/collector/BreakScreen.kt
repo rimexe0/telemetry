@@ -266,6 +266,7 @@ class SkyView(context: Context) : View(context) {
     private var to: Instant? = null
     private var running = true
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mist = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stars = List(70) { index ->
         val random = java.util.Random(index * 7919L)
         floatArrayOf(random.nextFloat(), random.nextFloat() * 0.62f, 0.6f + random.nextFloat() * 1.6f, random.nextFloat() * 6.28f)
@@ -333,12 +334,17 @@ class SkyView(context: Context) : View(context) {
         paint.color = mix(Color.rgb(255, 170, 120), Color.rgb(255, 240, 205), t)
         canvas.drawCircle(w * 0.5f, sunY, radius, paint)
 
-        // Mist drifting slowly across.
+        // Mist drifting slowly across, soft-edged.
         for (band in 0 until 3) {
             val y = horizon - h * (0.06f + band * 0.07f)
             val shift = ((seconds * (6f + band * 3f)) % (w * 2)) - w
-            paint.color = Color.argb((26 + band * 8), 255, 255, 255)
-            canvas.drawOval(shift, y - h * 0.018f, shift + w * 1.1f, y + h * 0.018f, paint)
+            val cx = shift + w * 0.55f
+            mist.shader = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(34 + band * 10, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
+            canvas.save()
+            canvas.translate(cx, y)
+            canvas.scale(w * 0.6f, h * 0.03f)
+            canvas.drawCircle(0f, 0f, 1f, mist)
+            canvas.restore()
         }
 
         // Two layers of hills.

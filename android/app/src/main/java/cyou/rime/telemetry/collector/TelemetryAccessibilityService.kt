@@ -109,6 +109,7 @@ class TelemetryAccessibilityService : AccessibilityService() {
         if (decision?.rest == true || BreakScreen.showing) {
             removeOverlay()
             removeCorner()
+            if (!BreakScreen.showing) EarnRuntime.apply(this)
             return
         }
         if (!BlockPolicy.shouldBlock(decision, pkg, systemSafe)) {

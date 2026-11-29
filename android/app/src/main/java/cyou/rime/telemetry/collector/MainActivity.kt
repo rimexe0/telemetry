@@ -193,9 +193,10 @@ class MainActivity : ComponentActivity() {
         HabitTicks.takeNotice(this)?.let { notice = it }
         HabitEdits.takeNotice(this)?.let { editNotice = it }
         earnActions = EarnActions.queue(this).entries()
+        EarnRuntime.apply(this)
         EarnActions.takeNotice(this)?.let { earnNotice = it }
         goals = EarnLocal.goals(EarnCache.goals(this), earnActions).orEmpty()
-        taskDefs = EarnLocal.tasks(EarnCache.tasks(this), earnActions).orEmpty()
+        taskDefs = EarnLocal.tasks(EarnCache.tasks(this) ?: EarnLocal.tasksFromState(Earn.parse(saved.nowJson)), earnActions).orEmpty()
     }
 
     /** Pairing, the strip, the waiting ticks, and fresh answers to save. */

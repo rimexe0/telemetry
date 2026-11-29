@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,6 +112,13 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
     LaunchedEffect(session.resting) { settle.animateTo(if (session.resting) 1f else 0f, tween(3800, easing = FastOutSlowInEasing)) }
     val warm = remember { Animatable(if (session.windDown) 1f else 0f) }
     LaunchedEffect(session.windDown) { warm.animateTo(if (session.windDown) 1f else 0f, tween(6000)) }
+    // The clock reads the time itself, so it is right from the first frame.
+    val clock by produceState(Instant.now()) {
+        while (true) {
+            value = Instant.now()
+            kotlinx.coroutines.delay(250)
+        }
+    }
     val seconds by produceState(0f) {
         val first = androidx.compose.runtime.withFrameNanos { it }
         while (true) androidx.compose.runtime.withFrameNanos { value = (it - first) / 1_000_000_000f }
@@ -132,7 +140,7 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
         Column(Modifier.fillMaxSize().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing).padding(horizontal = 20.dp, vertical = 16.dp)) {
             TopBar(handlers, session)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Center(session, task, now, entry.value)
+                Center(session, task, clock, entry.value)
             }
             if (session.working) {
                 Box(
@@ -214,7 +222,8 @@ private fun BoxScope.QuestionSheet(question: EarnQuestion?, handlers: SessionHan
         val asked = question ?: return@AnimatedVisibility
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Color(0xF2151622))
-                .verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp),
+                .verticalScroll(rememberScrollState()).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars)
+                .padding(horizontal = 22.dp, vertical = 20.dp),
         ) {
             Text("Was this for ${asked.task.ifBlank { "the task" }}?", style = TextStyle(color = Color.White, fontSize = 19.sp))
             val insights = asked.insights

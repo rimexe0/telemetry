@@ -428,6 +428,9 @@ object EarnLocal {
             EarnAction.UNDONE -> state.copy(tasks = markDone(state.tasks, action.taskId, false))
             EarnAction.URGENT -> state.session?.takeIf { phaseAt(it, action.at, state.settings)?.resting == true }
                 ?.let { state.copy(session = null) } ?: state
+            // Today's plan saved on the phone: confirmed at once.
+            EarnAction.PLAN -> if (action.path.endsWith("/${state.day}")) state.copy(confirmed = body?.optBoolean("confirm") == true || state.confirmed,
+                dead = body?.optBoolean("dead") ?: state.dead) else state
             EarnAction.RECOVERY -> {
                 val item = body?.optString("item").orEmpty()
                 state.copy(recovery = state.recovery.map { if (it.item == item) it.copy(done = true) else it })
@@ -485,6 +488,12 @@ object EarnLocal {
         session.windDownAt?.let { if (!it.isAfter(workEnd)) return it }
         if (session.kind != "work" || session.half) return workEnd
         return workEnd.minusSeconds(settings.windDownMinutes * 60L)
+    }
+
+    /** The tasks in a state, standing in for the task list until it was fetched once. */
+    fun tasksFromState(state: EarnState?): List<TaskDef>? = state?.tasks?.mapIndexed { index, task ->
+        TaskDef(task.id, task.title, task.goalId, task.kind.ifBlank { TaskDef.REPEATING }, emptyList(), task.min, task.max.coerceAtLeast(task.target),
+            task.target, null, null, "", index, false)
     }
 
     /** Goals with the waiting changes on top. */

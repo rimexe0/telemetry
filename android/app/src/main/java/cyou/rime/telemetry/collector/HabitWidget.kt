@@ -119,18 +119,21 @@ class HabitWidget : GlanceAppWidget() {
     @Composable
     private fun TaskRow(task: WidgetTask, wide: Boolean, onClick: Action) {
         Column(GlanceModifier.fillMaxWidth().clickable(onClick).padding(vertical = 4.dp)) {
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(task.title, GlanceModifier.defaultWeight(), style = text(if (task.done) Colors.muted else Colors.fg, 14, bold = true), maxLines = 1)
-                if (wide) Text(task.next, style = text(Colors.muted, 11), maxLines = 1)
-            }
+            Text(task.title, GlanceModifier.fillMaxWidth(), style = text(if (task.done) Colors.muted else Colors.fg, 14, bold = true), maxLines = 1)
             Spacer(GlanceModifier.height(3.dp))
-            // Three levels of six cells each.
+            // Three levels of six cells each; Glance draws at most ten children in a row, so each level is its own row.
             Row(GlanceModifier.fillMaxWidth().height(6.dp)) {
-                for (cell in 0 until 18) {
-                    if (cell > 0 && cell % 6 == 0) Spacer(GlanceModifier.width(3.dp))
-                    Box(GlanceModifier.defaultWeight().fillMaxHeight().background(if (cell < task.filled) (if (task.done) Colors.doneCell else Colors.fg) else Colors.soft)) {}
+                for (level in 0 until 3) {
+                    if (level > 0) Spacer(GlanceModifier.width(3.dp))
+                    Row(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                        for (step in 0 until 6) {
+                            val cell = level * 6 + step
+                            Box(GlanceModifier.defaultWeight().fillMaxHeight().background(if (cell < task.filled) (if (task.done) Colors.doneCell else Colors.fg) else Colors.soft)) {}
+                        }
+                    }
                 }
             }
+            if (wide) Text(task.next, GlanceModifier.padding(top = 2.dp), style = text(Colors.muted, 11), maxLines = 1)
         }
     }
 

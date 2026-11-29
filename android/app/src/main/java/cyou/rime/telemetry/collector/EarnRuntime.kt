@@ -28,7 +28,7 @@ data class EarnNow(
     /** The phone's focus mode is on and other apps' notifications are held back. */
     val focus: Boolean,
     val focusUntil: Instant?,
-    /** The essentials a break leaves open: the decision's, the dialer and messages. */
+    /** The essentials a break leaves open: the owner's, the dialer and messages. */
     val essentials: Set<String>,
 )
 
@@ -68,7 +68,8 @@ object EarnRuntime {
             session?.working == true -> session.workEnd
             else -> json?.let { BlockPolicy.runUntil(it, at) { d -> d.focus } } ?: restUntil
         }
-        val essentials = decision?.alwaysAllowed.orEmpty() + PolicyEvents.systemSafe(context) + messaging(context) + WHATSAPP
+        // Only the owner's essentials, calls and messages: the home screen and settings are not a way out of a break.
+        val essentials = decision?.alwaysAllowed.orEmpty() + messaging(context) + WHATSAPP
         return EarnNow(state, decision, rest, restUntil, focus, focusUntil, essentials)
     }
 
@@ -116,6 +117,26 @@ object EarnRuntime {
         if (soon != null) main.postDelayed(next, Duration.between(at, soon).toMillis().coerceIn(500L, 15 * 60_000L) + 300L)
     }
 
+    private var unlockWatch: Runnable? = null
+
+    /** After the screen comes on, waits (up to two minutes) for the keyguard to go, then counts it as an unlock. */
+    fun watchUnlock(context: Context) {
+        val appContext = context.applicationContext
+        unlockWatch?.let(main::removeCallbacks)
+        val keyguard = appContext.getSystemService(android.app.KeyguardManager::class.java)
+        val until = android.os.SystemClock.uptimeMillis() + 120_000L
+        val check = object : Runnable {
+            override fun run() {
+                if (!keyguard.isKeyguardLocked) {
+                    unlockWatch = null
+                    runCatching { unlocked(appContext) }.onFailure { android.util.Log.w("EarnRuntime", "plan on unlock failed", it) }
+                } else if (android.os.SystemClock.uptimeMillis() < until) main.postDelayed(this, 500L)
+            }
+        }
+        unlockWatch = check
+        main.postDelayed(check, 300L)
+    }
+
     /** The first unlock of a day whose plan is not confirmed opens the plan screen, once. Never blocking. */
     fun unlocked(context: Context) {
         val now = now(context)
@@ -125,9 +146,12 @@ object EarnRuntime {
         val preferences = context.getSharedPreferences("telemetry-earn-plan", Context.MODE_PRIVATE)
         if (preferences.getString("shown", null) == state.day) return
         preferences.edit().putString("shown", state.day).apply()
+        android.util.Log.i("EarnRuntime", "first unlock of ${state.day}: opening the plan")
+        // Started from the accessibility service when it runs: Android lets it open screens from the background.
+        val starter: Context = TelemetryAccessibilityService.connected ?: context
         runCatching {
-            context.startActivity(Intent(context, PlanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(PlanActivity.EXTRA_MORNING, true))
-        }
+            starter.startActivity(Intent(starter, PlanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(PlanActivity.EXTRA_MORNING, true))
+        }.onFailure { android.util.Log.w("EarnRuntime", "plan screen could not open", it) }
     }
 }
 
@@ -348,6 +372,13 @@ object Bubble {
             .setOnlyAlertOnce(true)
             .build()
         runCatching { manager.notify(ID, notification) }
+        // Android shows no bubble until bubbles are allowed for the app: open that setting once asked.
+        if (Build.VERSION.SDK_INT >= 31 && manager.bubblePreference == NotificationManager.BUBBLE_PREFERENCE_NONE) {
+            runCatching {
+                context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 
     fun hide(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID)

@@ -107,11 +107,15 @@ class PlanActivity : ComponentActivity() {
     /** From what the phone saved, with the waiting changes on top. */
     private fun show() {
         val actions = EarnActions.queue(this).entries()
-        val known = EarnLocal.tasks(EarnCache.tasks(this), actions).orEmpty().filter { !it.archived }
+        val state = Earn.parse(NowCache.read(this)?.json)
+        // Until the task list was fetched once, the tasks in today's state stand in for it.
+        val known = EarnLocal.tasks(EarnCache.tasks(this) ?: EarnLocal.tasksFromState(state), actions).orEmpty().filter { !it.archived }
         tasks = known
-        val before = EarnLocal.plan(today, actions) ?: EarnCache.plan(this, today)
+        val stated = state?.takeIf { it.day == today }?.plan?.let { EarnJson.plan(it.toString(), today) }
+        val before = EarnLocal.plan(today, actions) ?: EarnCache.plan(this, today) ?: stated
         val reviewed = if (evening) EarnCache.day(this, today) else null
-        val next = EarnPlans.prefill(planDay, EarnLocal.plan(planDay, actions), EarnCache.plan(this, planDay) ?: reviewed?.tomorrow, known, if (evening) before else null)
+        val saved = EarnCache.plan(this, planDay) ?: if (evening) reviewed?.tomorrow else stated
+        val next = EarnPlans.prefill(planDay, EarnLocal.plan(planDay, actions), saved, known, if (evening) before else null)
         // Keep what the owner is changing; only a first fill or a fresh answer before any change replaces it.
         if (plan == null || plan?.items?.isEmpty() == true) plan = next
         if (evening) review = EarnCache.day(this, today)
