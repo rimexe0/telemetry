@@ -17,10 +17,19 @@
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
-  <!-- Background collector: no Dock icon or menu bar. -->
+  <string>14.0</string>
+  <!-- A menu bar app: no Dock icon, except while the plan or review
+       window is open. -->
   <key>LSUIElement</key>
   <true/>
+  <key>CFBundleIconFile</key>
+  <string>Telemetry</string>
+  <!-- The menu bar talks to its collector on 127.0.0.1:5600. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
   <key>NSAccessibilityUsageDescription</key>
   <string>Telemetry Desktop reads the focused window's title to record what you are working on.</string>
 </dict>
