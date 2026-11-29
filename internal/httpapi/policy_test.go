@@ -54,7 +54,11 @@ func TestPolicyConfigAndCurrentDecision(t *testing.T) {
 	}
 	_, payload = serve(t, server, http.MethodGet, "/v1/policy/timeline?hours=2", "")
 	segments := payload["segments"].([]any)
-	if len(segments) != 2 || segments[0].(map[string]any)["decision"].(map[string]any)["mode"] != "work" || segments[1].(map[string]any)["decision"].(map[string]any)["mode"] != "leisure" {
+	// Work, then free time. Near local midnight the work part is split in
+	// two, because its reason names the end as "tomorrow 00:05" before
+	// midnight and "00:05" after it.
+	mode := func(i int) any { return segments[i].(map[string]any)["decision"].(map[string]any)["mode"] }
+	if len(segments) < 2 || len(segments) > 3 || mode(0) != "work" || mode(len(segments)-2) != "work" || mode(len(segments)-1) != "leisure" {
 		t.Fatalf("timeline = %v", segments)
 	}
 	if response, _ := serve(t, server, http.MethodGet, "/v1/policy/timeline?hours=100", ""); response.Code != http.StatusBadRequest {
