@@ -1,5 +1,6 @@
 import type { ActivityLabel, Device, LockResponse, PolicyConfig, SignInSettings, SourceSummary } from './api';
 import { budgetInForce, formatBudgetMinutes } from './budget';
+import { earnInForce, normalizeEarn } from './earn';
 import { formatWindows } from './lock';
 import { clock } from './today';
 
@@ -11,6 +12,14 @@ export function budgetValue(config: PolicyConfig | undefined, now = new Date()):
   const budget = budgetInForce(config, now);
   if (!budget?.enabled) return 'Off';
   return `${formatBudgetMinutes(budget.base_minutes)} a day`;
+}
+
+export function earnValue(config: PolicyConfig | undefined, now = new Date()): string {
+  if (!config) return '';
+  const earn = earnInForce(config, now);
+  if (!earn?.enabled) return 'Off';
+  const value = normalizeEarn(earn);
+  return `${value.work_minutes}/${value.break_minutes} min`;
 }
 
 export function timesValue(config: PolicyConfig | undefined, lock: LockResponse | undefined): string {

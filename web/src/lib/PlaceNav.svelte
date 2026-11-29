@@ -1,10 +1,10 @@
 <script lang="ts">
   import { places, type Place } from './nav';
 
-  // The four places: a bottom bar on a phone, a sidebar at desktop width.
+  // The places: a bottom bar on a phone, a sidebar at desktop width.
   export let current: Place = 'today';
   /** Where each place opens, so Activity comes back to the last section. */
-  export let hrefs: Record<Place, string> = { today: '#today', habits: '#habits', activity: '#activity/timeline', settings: '#settings' };
+  export let hrefs: Record<Place, string> = { today: '#today', tasks: '#tasks', habits: '#habits', activity: '#activity/timeline', settings: '#settings' };
 </script>
 
 <nav class="place-nav" aria-label="Places">
@@ -25,7 +25,7 @@
   @media (max-width: 699px) {
     .place-nav { border-top: 2px solid var(--fg); bottom: 0; left: 0; padding: 0 var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px); position: fixed; right: 0; }
     .brand { display: none; }
-    ul { display: grid; grid-template-columns: repeat(4, 1fr); }
+    ul { display: grid; grid-template-columns: repeat(5, 1fr); }
     a { align-items: center; justify-content: center; min-height: 52px; padding: 0 4px; }
     a.active { background: var(--fg); color: var(--bg); font-weight: 700; }
     a:focus-visible { outline: 2px solid var(--fg); outline-offset: -4px; }

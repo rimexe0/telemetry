@@ -3,10 +3,21 @@ import { appDrawsNav, inPhoneApp, loadKey, parseHash, routeHash, samePlace, type
 
 const today = '2026-11-26';
 
+describe('the earn places', () => {
+  it('give Tasks and the Earn settings their addresses and loads', () => {
+    expect(routeHash({ place: 'tasks' }, today)).toBe('#tasks');
+    expect(routeHash({ place: 'settings', page: 'earn' }, today)).toBe('#settings/earn');
+    expect(loadKey({ place: 'tasks' })).toBe('self');
+    expect(loadKey({ place: 'settings', page: 'earn' })).toBe('rules');
+  });
+});
+
 describe('parseHash', () => {
   it('opens the four places', () => {
     expect(parseHash('#today', today)).toEqual({ place: 'today' });
     expect(parseHash('#habits', today)).toEqual({ place: 'habits' });
+    expect(parseHash('#tasks', today)).toEqual({ place: 'tasks' });
+    expect(parseHash('#settings/earn', today)).toEqual({ place: 'settings', page: 'earn' });
     expect(parseHash('#activity/timeline', today)).toEqual({ place: 'activity', section: 'timeline' });
     expect(parseHash('#activity/apps/2026-11-20', today)).toEqual({ place: 'activity', section: 'apps', day: '2026-11-20' });
     expect(parseHash('#activity/places/2026-11-20', today)).toEqual({ place: 'activity', section: 'places', day: '2026-11-20' });
