@@ -434,7 +434,9 @@ func evaluateOpened(config Config, version int64, facts Facts, at time.Time) Dec
 	decision := evaluate(config, version, facts, at)
 	// Gates and emergencies are not touched by openings, and the outside
 	// rule only when the owner allowed it.
-	if decision.BlockAll || len(decision.BlockedGroups) == 0 || (decision.Mode == ModeOutside && !config.OutsideAt(at).AllowOpenings) {
+	// Bedtime closes only distractions now, but openings still don't lift it,
+	// as when it locked the screens.
+	if decision.BlockAll || decision.Mode == ModeBedtime || len(decision.BlockedGroups) == 0 || (decision.Mode == ModeOutside && !config.OutsideAt(at).AllowOpenings) {
 		return decision
 	}
 	location, err := time.LoadLocation(config.Timezone)
@@ -525,10 +527,11 @@ func evaluate(config Config, version int64, facts Facts, at time.Time) Decision 
 		return decision
 	}
 	if end, in := bedtimeEnd(config.BedtimeAt(at), location, at); in {
+		// Bedtime closes distractions only; the rest of every device stays
+		// usable (owner 2026-11-30, after an authenticator app was locked
+		// away at night: "only block distractions").
 		decision.Mode = ModeBedtime
-		decision.BlockAll = len(config.Essentials) > 0
-		decision.LockScreen = true
-		decision.Reason = "Bedtime until " + clock(end) + ". Screens lock; nothing is closed."
+		decision.Reason = "Bedtime until " + clock(end) + ". Distractions are closed."
 		decision.Basis = append(decision.Basis, "bedtime")
 		blockDistractions(nil)
 		return decision

@@ -386,7 +386,7 @@ private fun BedtimeCard(data: SettingsData, lock: LockView, zone: ZoneId) {
     lock.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.", Modifier.padding(bottom = 8.dp)) }
     PanelCard("Bedtime") {
         Small((if (current.enabled) "On, ${current.start}–${current.end}" + (if (current.windDownMinutes > 0) ", screens gray from ${current.windDownMinutes} min before." else ".") else "Off.") +
-            " Screens lock when used; nothing is closed, so agents keep running.", Modifier.padding(top = 6.dp))
+            " Only distractions close; everything else stays usable.", Modifier.padding(top = 6.dp))
         lock.bedtimeNext?.let { next ->
             Small("From ${SettingsRules.waitStart(lock.bedtimeNextFrom, zone)}: ${if (next.enabled) "${next.start}–${next.end}" else "off"}.", Modifier.padding(top = 4.dp))
         }
