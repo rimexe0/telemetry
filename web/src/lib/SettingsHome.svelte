@@ -2,7 +2,7 @@
   import { getActivityLabels, getLock, getPolicy, getSignInSettings, listDevices, listSources, type ActivityLabel, type Device, type LockResponse, type PolicyConfig, type SignInSettings, type SourceSummary } from './api';
   import { whenFresh } from './fresh';
   import { phoneLinks, settingsPages, type SettingsPage } from './nav';
-  import { budgetValue, devicesValue, distractionsValue, lockValue, signInValue, sourcesValue, timesValue } from './settings';
+  import { budgetValue, devicesValue, earnValue, distractionsValue, lockValue, signInValue, sourcesValue, timesValue } from './settings';
 
   // Every setting in one grouped list. Each row shows a short current value
   // and opens its page. Inside the phone app the phone's own settings come
@@ -33,8 +33,11 @@
   $: if (!inApp && !signIn) void getSignInSettings().then(value => { signIn = value; }).catch(() => undefined);
 
   type Row = { page: SettingsPage; value: string };
+  // With earned distractions on, the budget is not shown anywhere.
+  $: earnOn = !!config?.earn?.enabled;
   $: blocking = [
-    { page: 'budget', value: budgetValue(config) },
+    { page: 'earn', value: earnValue(config) },
+    ...(earnOn ? [] : [{ page: 'budget', value: budgetValue(config) }]),
     { page: 'times', value: timesValue(config, lock) },
     { page: 'distractions', value: distractionsValue(config, labels) },
     { page: 'lock', value: lockValue(lock) }

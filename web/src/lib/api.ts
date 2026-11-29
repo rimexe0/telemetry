@@ -107,11 +107,14 @@ const MAX_BODY = 2 << 20;
 const uncached = ['/v1/panel/session', '/v1/auth/config', '/v1/lock', '/v1/pairing', '/v1/settings/sign-in'];
 /** Resources whose changes move another's answers too. */
 const related: Record<string, string[]> = {
-  habits: ['budget', 'reasons', 'device'],
+  habits: ['budget', 'reasons', 'device', 'earn'],
+  goals: ['tasks', 'earn', 'habits'],
+  tasks: ['earn', 'device'],
+  earn: ['device', 'tasks', 'habits'],
   reasons: ['habits', 'budget', 'device'],
   door: ['budget', 'openings', 'policy', 'device'],
   openings: ['budget', 'policy', 'device'],
-  policy: ['budget', 'openings', 'device', 'plans'],
+  policy: ['budget', 'openings', 'device', 'plans', 'earn'],
   'context-rules': ['policy', 'plans'],
   plans: ['execution', 'alignment', 'policy'],
   execution: ['alignment', 'plans'],
@@ -827,6 +830,10 @@ export type PolicyConfig = {
   budget?: BudgetSettings;
   budget_next?: BudgetSettings;
   budget_next_from?: string;
+  /** Earned distractions (docs/tasks-and-pomodoro.md). A looser one waits in earn_next until earn_next_from. */
+  earn?: EarnSettings;
+  earn_next?: EarnSettings;
+  earn_next_from?: string;
 };
 export type PolicyVersion = { id: number; config: PolicyConfig; note?: string; created_at: string };
 export type AppUsageSuggestion = { package: string; events: number; last_seen: string };
@@ -1204,6 +1211,10 @@ export type Habit = {
   created_at?: string;
   /** Ticks the habit by itself; set on the phone. Null when it has none. */
   rule?: HabitRule | null;
+  /** The goal it belongs to, the task it feeds and its group ("Morning routine"). */
+  goal_id?: number | null;
+  task_id?: number | null;
+  group?: string | null;
 };
 
 /** A habit rule (budget.HabitRule in Go). The only kind is a place to reach. */
@@ -1216,7 +1227,7 @@ export type HabitRule = {
   minutes?: number;
 };
 
-export type HabitChange = Partial<Pick<Habit, 'name' | 'position' | 'weekdays' | 'archived'>>;
+export type HabitChange = Partial<Pick<Habit, 'name' | 'position' | 'weekdays' | 'archived' | 'goal_id' | 'task_id' | 'group'>>;
 
 export async function listHabits(): Promise<Habit[]> {
   const result = await request<{ habits: Habit[] | null }>('/v1/habits');
@@ -1328,4 +1339,228 @@ export async function getDeviceNow(): Promise<DeviceNow> {
 /** Marks one follow-up done, as the phone's Done button did. */
 export async function followUpDone(id: number): Promise<void> {
   await request(`/v1/device/follow-ups/${encodeURIComponent(id)}/done`, jsonPost());
+}
+
+
+// Tasks, pomodoro and earned distractions: docs/tasks-and-pomodoro.md in the
+// notes. Minutes are whole minutes; times are RFC 3339; a day is the budget
+// day (end of bedtime to the next end of bedtime).
+
+/** Something that can be required or unlock minutes: a habit, a habit group or a task. */
+export type EarnItem = { kind: 'habit' | 'group' | 'task'; id: string };
+
+/** When the item is done, minutes go to the bank; with until, unspent minutes are gone at that local time. */
+export type EarnRule = { item: EarnItem; minutes: number; grayscale?: boolean; until?: string };
+
+export type EarnSettings = {
+  enabled: boolean;
+  work_minutes: number;
+  break_minutes: number;
+  long_break_minutes: number;
+  long_break_every: number;
+  free_minutes: number;
+  free_break_minutes: number;
+  wind_down_minutes: number;
+  window_minutes: number;
+  required: EarnItem[];
+  rules: EarnRule[];
+  recovery: string[];
+  recovery_minutes: number;
+};
+
+export type Goal = { id: number; title: string; serves: number[] | null; position: number; archived?: boolean };
+export type GoalInput = Partial<Omit<Goal, 'id'>>;
+
+export type TaskKind = 'one_off' | 'repeating' | 'progressing';
+
+export type Task = {
+  id: number;
+  title: string;
+  goal_id?: number | null;
+  kind: TaskKind;
+  /** Go weekdays, 0 for Sunday; for a repeating task. */
+  weekdays?: number[] | null;
+  min_minutes: number;
+  max_minutes: number;
+  default_minutes: number;
+  level2_minutes?: number | null;
+  level3_minutes?: number | null;
+  notes?: string;
+  position: number;
+  archived?: boolean;
+};
+export type TaskInput = Partial<Omit<Task, 'id'>>;
+
+export type EarnTask = {
+  id: number;
+  title: string;
+  goal?: string;
+  target: number;
+  worked: number;
+  level: number;
+  /** The minutes at which each of the three levels is reached. */
+  levels: number[];
+  next_level_in: number;
+  done: boolean;
+  started: boolean;
+};
+
+export type EarnPhase = 'work' | 'wind_down' | 'break' | 'open';
+
+export type EarnSession = {
+  id: number;
+  kind: 'work' | 'window' | 'free';
+  task_id?: number | null;
+  phase: EarnPhase | string;
+  started_at: string;
+  work_end?: string | null;
+  break_end?: string | null;
+  phase_end?: string | null;
+  half?: boolean;
+  extended_at?: string | null;
+  number?: number;
+  long_break?: boolean;
+  grayscale?: boolean;
+};
+
+export type SeenItem = { name: string; minutes: number };
+
+/** The session insights; every part may be missing. */
+export type SessionInsights = {
+  items?: (SeenItem & { kind?: string })[] | null;
+  target_share?: number | null;
+  covered_attempts?: number | null;
+  rabbit_hole?: SeenItem | null;
+};
+
+export type EarnQuestion = { session_id: number; task: string; seen: SeenItem[] | null; insights?: SessionInsights | null };
+
+export type GateNeed = EarnItem & { name?: string; done?: boolean };
+
+export type EarnState = {
+  enabled: boolean;
+  day: string;
+  dead: boolean;
+  confirmed: boolean;
+  tasks: EarnTask[] | null;
+  gate: { met: boolean; needs: (GateNeed | string)[] | null };
+  bank: { minutes: number; grayscale_minutes: number; expires: { minutes: number; at: string; grayscale?: boolean }[] | null };
+  free: boolean;
+  session: EarnSession | null;
+  question: EarnQuestion | null;
+  recovery: { item: string; done: boolean }[] | null;
+  settings: EarnSettings;
+};
+
+export type Answer = 'yes' | 'no' | 'partly';
+
+/** One pomodoro as the session list keeps it. */
+export type Pomodoro = {
+  id: number;
+  kind: 'work' | 'window' | 'free';
+  task_id?: number | null;
+  task?: string;
+  started_at: string;
+  ended_at?: string | null;
+  break_end?: string | null;
+  half?: boolean;
+  extended_at?: string | null;
+  done?: boolean;
+  grayscale?: boolean;
+  answer?: Answer | null;
+  note?: string;
+  seen?: SeenItem[] | null;
+  insights?: SessionInsights | null;
+  urgent_at?: string | null;
+};
+
+export type EarnReview = {
+  sessions?: Pomodoro[] | null;
+  habits?: { id: number; name: string; done: boolean }[] | null;
+  distraction_minutes?: number | null;
+  breaks?: { taken: number; urgent: number } | null;
+  /** The agent's insight, when one was written. */
+  insight?: string | null;
+};
+
+export type EarnDay = EarnState & { review?: EarnReview | null };
+
+export type EarnPlanItem = { task_id: number; minutes: number };
+export type EarnPlan = { day: string; dead: boolean; items: EarnPlanItem[] | null; confirmed: boolean; saved?: boolean };
+
+export async function getEarnToday(): Promise<EarnState | null> {
+  return unwrap<EarnState | null>(await request('/v1/earn/today'), 'earn') ?? null;
+}
+
+export async function getEarnDay(day: string): Promise<EarnDay | null> {
+  return unwrap<EarnDay | null>(await request(`/v1/earn/day/${encodeURIComponent(day)}`), 'earn') ?? null;
+}
+
+export async function listGoals(): Promise<Goal[]> {
+  const result = await request<{ goals: Goal[] | null }>('/v1/goals');
+  return result.goals ?? [];
+}
+
+export async function createGoal(input: GoalInput & { title: string }): Promise<Goal> {
+  return unwrap<Goal>(await request('/v1/goals', jsonPost(input)), 'goal');
+}
+
+export async function updateGoal(id: number, change: GoalInput): Promise<Goal> {
+  return unwrap<Goal>(await request(`/v1/goals/${encodeURIComponent(id)}`, { method: 'PATCH', ...jsonBody(change) }), 'goal');
+}
+
+export async function listTasks(): Promise<Task[]> {
+  const result = await request<{ tasks: Task[] | null }>('/v1/tasks');
+  return result.tasks ?? [];
+}
+
+export async function createTask(input: TaskInput & { title: string }): Promise<Task> {
+  return unwrap<Task>(await request('/v1/tasks', jsonPost(input)), 'task');
+}
+
+export async function updateTask(id: number, change: TaskInput): Promise<Task> {
+  return unwrap<Task>(await request(`/v1/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', ...jsonBody(change) }), 'task');
+}
+
+/** Marks a task done, or not, for today. */
+export async function setTaskDone(id: number, done: boolean, day?: string): Promise<void> {
+  await request(`/v1/tasks/${encodeURIComponent(id)}/${done ? 'done' : 'undone'}`, jsonPost(day ? { day } : {}));
+}
+
+export async function getEarnPlan(day: string): Promise<EarnPlan> {
+  const plan = unwrap<Partial<EarnPlan> | null>(await request(`/v1/earn/plan/${encodeURIComponent(day)}`), 'plan');
+  return { day, dead: false, confirmed: false, ...(plan ?? {}), items: plan?.items ?? [] };
+}
+
+export async function saveEarnPlan(day: string, input: { dead: boolean; items: EarnPlanItem[]; confirm: boolean }): Promise<EarnPlan> {
+  const plan = unwrap<Partial<EarnPlan> | null>(await request(`/v1/earn/plan/${encodeURIComponent(day)}`, { method: 'PUT', ...jsonBody(input) }), 'plan');
+  return { day, dead: input.dead, confirmed: input.confirm, saved: true, ...(plan ?? {}), items: plan?.items ?? input.items };
+}
+
+export async function startSession(input: { kind: 'work'; task_id: number } | { kind: 'window' } | { kind: 'free' }): Promise<EarnSession> {
+  return unwrap<EarnSession>(await request('/v1/earn/sessions', jsonPost(input)), 'session');
+}
+
+export async function stopSession(id: number, done: boolean): Promise<EarnSession> {
+  return unwrap<EarnSession>(await request(`/v1/earn/sessions/${encodeURIComponent(id)}/stop`, jsonPost({ done })), 'session');
+}
+
+export async function answerSession(id: number, answer: Answer, note = ''): Promise<void> {
+  await request(`/v1/earn/sessions/${encodeURIComponent(id)}/answer`, jsonPost(note ? { answer, note } : { answer }));
+}
+
+export async function listSessions(from: Date, to: Date): Promise<Pomodoro[]> {
+  const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+  const result = await request<{ sessions: Pomodoro[] | null }>(`/v1/earn/sessions?${query}`);
+  return result.sessions ?? [];
+}
+
+/** Ends a break for something urgent; distractions stay closed and it is logged. */
+export async function urgentBreak(): Promise<void> {
+  await request('/v1/earn/break/urgent', jsonPost());
+}
+
+/** Records a calm thing done on a dead day. */
+export async function recoveryDone(item: string): Promise<void> {
+  await request('/v1/earn/recovery', jsonPost({ item }));
 }

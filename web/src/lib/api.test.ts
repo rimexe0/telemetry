@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { APIError, clearCache, getBudget, getReasons, listHabits, onFresh, panelSession, saveReasons, updateHabit, getCurrentAlignment, getCurrentAttendedExecutionSession, getCurrentPrimaryExecutionSession, getExecutionSummary, iterateObservationHistory, listExecutionInterleaves, listObservations, returnToPrimary, setClerkTokenProvider, startExecutionSession, startPanelSession } from './api';
+import { answerSession, getEarnPlan, getEarnToday, listTasks, saveEarnPlan, setTaskDone, startSession, stopSession, updateTask, APIError, clearCache, getBudget, getReasons, listHabits, onFresh, panelSession, saveReasons, updateHabit, getCurrentAlignment, getCurrentAttendedExecutionSession, getCurrentPrimaryExecutionSession, getExecutionSummary, iterateObservationHistory, listExecutionInterleaves, listObservations, returnToPrimary, setClerkTokenProvider, startExecutionSession, startPanelSession } from './api';
 import type { Observation } from './api';
 
 afterEach(() => {
@@ -355,4 +355,46 @@ test('a background answer refused for signing out empties the cache', async () =
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('earn calls use the contract paths and bodies', async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(json({})));
+  vi.stubGlobal('fetch', fetch);
+  await startSession({ kind: 'work', task_id: 3 });
+  await stopSession(41, true);
+  await answerSession(40, 'partly', 'read docs too');
+  await setTaskDone(3, true, '2026-11-29');
+  await updateTask(3, { default_minutes: 60 });
+  await saveEarnPlan('2026-11-30', { dead: false, items: [{ task_id: 3, minutes: 45 }], confirm: true });
+  const calls = fetch.mock.calls.map(([path, init]) => [path, init?.method, init?.body]);
+  expect(calls).toEqual([
+    ['/v1/earn/sessions', 'POST', JSON.stringify({ kind: 'work', task_id: 3 })],
+    ['/v1/earn/sessions/41/stop', 'POST', JSON.stringify({ done: true })],
+    ['/v1/earn/sessions/40/answer', 'POST', JSON.stringify({ answer: 'partly', note: 'read docs too' })],
+    ['/v1/tasks/3/done', 'POST', JSON.stringify({ day: '2026-11-29' })],
+    ['/v1/tasks/3', 'PATCH', JSON.stringify({ default_minutes: 60 })],
+    ['/v1/earn/plan/2026-11-30', 'PUT', JSON.stringify({ dead: false, items: [{ task_id: 3, minutes: 45 }], confirm: true })]
+  ]);
+});
+
+test('earn answers are read with or without their wrapper', async () => {
+  const state = { enabled: true, day: '2026-11-29', tasks: [] };
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(json({ earn: state }))
+    .mockResolvedValueOnce(json({ plan: { day: '2026-11-30', dead: true, items: null, confirmed: false } }))
+    .mockResolvedValueOnce(json({ tasks: null })));
+  expect(await getEarnToday()).toEqual(state);
+  expect(await getEarnPlan('2026-11-30')).toEqual({ day: '2026-11-30', dead: true, items: [], confirmed: false });
+  expect(await listTasks()).toEqual([]);
+});
+
+test('starting a session drops the cached earn state', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ earn: { enabled: true, session: null } }))
+    .mockResolvedValueOnce(json({ session: { id: 1 } }))
+    .mockResolvedValueOnce(json({ earn: { enabled: true, session: { id: 1 } } }));
+  vi.stubGlobal('fetch', fetch);
+  await getEarnToday();
+  await startSession({ kind: 'window' });
+  expect((await getEarnToday())?.session).toEqual({ id: 1 });
 });

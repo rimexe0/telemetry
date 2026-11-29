@@ -12,6 +12,8 @@
   import ActivityView from '$lib/ActivityView.svelte';
   import PlacesView from '$lib/PlacesView.svelte';
   import HabitsView from '$lib/HabitsView.svelte';
+  import TasksView from '$lib/TasksView.svelte';
+  import EarnDayView from '$lib/EarnDayView.svelte';
   import SignInSettings from '$lib/SignInSettings.svelte';
   import TodayView from '$lib/TodayView.svelte';
   import PlaceNav from '$lib/PlaceNav.svelte';
@@ -37,6 +39,7 @@
     getCurrentPrimaryExecutionSession,
     getPlan,
     getPlanningSettings,
+    getPolicy,
     listActivities,
     listPlanVersions,
     listObservations,
@@ -137,6 +140,7 @@
   }
   $: navHrefs = {
     today: '#today',
+    tasks: '#tasks',
     habits: '#habits',
     activity: routeHash({ place: 'activity', section: lastSection, day: selectedDay }, dayKey(Date.now())),
     settings: '#settings'
@@ -178,6 +182,11 @@
   let nowLoading = false;
   let nowError = '';
   $: planAssessments = Object.fromEntries((plan?.blocks ?? []).map(block => [block.id, assessPlanBlock(block, block.activity_id ? activities.find(activity => activity.id === block.activity_id) : undefined, planObservations, sources, activities)])) as Record<number, PlanAssessment>;
+  // Earned distractions replace the old plan and the budget where they show.
+  let earnEnabled = false;
+  async function refreshEarnEnabled(): Promise<void> {
+    try { earnEnabled = !!(await getPolicy())?.config.earn?.enabled; } catch { /* keeps what it was */ }
+  }
   let collectionStatus: CollectionHealth | undefined;
   let collectionError = '';
   let collectionRequest: AbortController | undefined;
@@ -594,6 +603,7 @@
       return;
     }
     void refreshPendingPairings();
+    void refreshEarnEnabled();
     const requestedView = view;
     if (requestedView !== 'day') {
       loading = true;
@@ -974,6 +984,9 @@
         <div class="narrow">
           <TodayView snapshot={nowSnapshot} loading={nowLoading} error={nowError || error} onaction={handleNowAction} onopenplan={openTodayPlan} onrefresh={() => refresh()} />
         </div>
+      {:else if route.place === 'tasks'}
+        <header class="page-head"><h1>Tasks</h1></header>
+        <div class="narrow"><TasksView /></div>
       {:else if route.place === 'habits'}
         <header class="page-head"><h1>Habits</h1></header>
         <div class="narrow wide-ok"><HabitsView /></div>
@@ -997,6 +1010,8 @@
           </div>
           {#if error}<p class="error" role="alert">{error}</p>{/if}
           <HealthHistory observations={healthObservations} loading={healthLoading} error={healthError} oninspect={(o) => selectedObservation = o} />
+        {:else if earnEnabled}
+          <EarnDayView day={selectedDay} today={dayKey(Date.now())} />
         {:else}
           <PlanView picker={false} day={selectedDay} today={dayKey(Date.now())} {activities} {plan} {activitiesLoading} {planLoading} activitiesError={activitiesError} planError={planError}
             {planVersions} assessments={planAssessments} {planEvidenceLoading} {planEvidenceError}
@@ -1011,11 +1026,11 @@
         <a class="back" href="#settings">‹ Settings</a>
         <header class="page-head"><h1>{settingsPages[settingsPage]}</h1></header>
         <div class="settings-page">
-          {#if settingsPage === 'budget' || settingsPage === 'distractions' || settingsPage === 'lock'}
+          {#if settingsPage === 'earn' || settingsPage === 'budget' || settingsPage === 'distractions' || settingsPage === 'lock'}
             <RulesView part={settingsPage} {activities} {planningSettings} onupdatesettings={handleUpdatePlanningSettings} onleave={() => navigate('#settings')} />
           {:else if settingsPage === 'times'}
             <div class="card"><Openings /></div>
-            <RulesView part="times" {activities} {planningSettings} onupdatesettings={handleUpdatePlanningSettings} onleave={() => navigate('#settings')} />
+            <RulesView part="times" {earnEnabled} {activities} {planningSettings} onupdatesettings={handleUpdatePlanningSettings} onleave={() => navigate('#settings')} />
           {:else if settingsPage === 'devices'}
             <DevicesView {devices} loading={devicesLoading} error={devicesError} onrefresh={refreshDevices} onrevoke={revoke} />
           {:else if settingsPage === 'sources'}

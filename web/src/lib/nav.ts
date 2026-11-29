@@ -1,6 +1,7 @@
 // The panel's four places and their addresses. The address is the hash, so a
 // refresh or a shared link comes back to the same place:
 //   #today
+//   #tasks
 //   #habits
 //   #activity/<section>[/<day>]
 //   #settings[/<page>]
@@ -8,18 +9,20 @@
 // #plan/…, #health, #collection, #devices, #sign-in, #habits, #activity) still
 // opens the place its contents moved to.
 
-export type Place = 'today' | 'habits' | 'activity' | 'settings';
+export type Place = 'today' | 'tasks' | 'habits' | 'activity' | 'settings';
 export type ActivitySection = 'timeline' | 'apps' | 'health' | 'plan' | 'places';
-export type SettingsPage = 'budget' | 'times' | 'distractions' | 'lock' | 'devices' | 'sources' | 'sign-in';
+export type SettingsPage = 'earn' | 'budget' | 'times' | 'distractions' | 'lock' | 'devices' | 'sources' | 'sign-in';
 
 export type Route =
   | { place: 'today' }
+  | { place: 'tasks' }
   | { place: 'habits' }
   | { place: 'activity'; section: ActivitySection; day?: string }
   | { place: 'settings'; page?: SettingsPage };
 
 export const places: { place: Place; label: string }[] = [
   { place: 'today', label: 'Today' },
+  { place: 'tasks', label: 'Tasks' },
   { place: 'habits', label: 'Habits' },
   { place: 'activity', label: 'Activity' },
   { place: 'settings', label: 'Settings' }
@@ -34,6 +37,7 @@ export const activitySections: { section: ActivitySection; label: string }[] = [
 ];
 
 export const settingsPages: Record<SettingsPage, string> = {
+  earn: 'Earn',
   budget: 'Budget and costs',
   times: 'Distraction time, bedtime',
   distractions: 'What counts as a distraction',
@@ -68,6 +72,8 @@ export function parseHash(hash: string, today: string): Route {
     case 'today':
     case 'now':
       return { place: 'today' };
+    case 'tasks':
+      return { place: 'tasks' };
     case 'habits':
       return { place: 'habits' };
     case 'activity':
@@ -115,6 +121,7 @@ export function loadKey(route: Route): LoadKey {
   switch (route.place) {
     case 'today':
       return 'now';
+    case 'tasks':
     case 'habits':
       return 'self';
     case 'activity':
@@ -122,7 +129,7 @@ export function loadKey(route: Route): LoadKey {
     case 'settings':
       if (route.page === 'sources') return 'collection';
       if (route.page === 'devices') return 'devices';
-      if (route.page === 'budget' || route.page === 'times' || route.page === 'distractions' || route.page === 'lock') return 'rules';
+      if (route.page === 'earn' || route.page === 'budget' || route.page === 'times' || route.page === 'distractions' || route.page === 'lock') return 'rules';
       return 'self';
   }
 }

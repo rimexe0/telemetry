@@ -71,6 +71,8 @@ function fixtureExecution() {
   const fixtureQR = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
   let policyVersion = 2;
   const policyConfig: Record<string, any> = { timezone: 'Europe/Istanbul', plan_gate: { enabled: false }, essentials: [], distractions: [], emergency_minutes: 10 };
+  // Earned distractions, on only when asked for, so the budget views stay as they were.
+  if (process.env.TELEMETRY_PANEL_FIXTURE_EARN === '1') policyConfig.earn = fixtureEarn.settings;
   const policyProposals: Record<string, any>[] = [{ id: 1, status: 'pending', content_hash: 'fixture-policy-1', created_at: created, reason: 'Fixture: owner named x, reddit and youtube',
     changes: [{ action: 'block', android_package: 'com.twitter.android' }, { action: 'block', android_package: 'com.reddit.frontpage' }, { action: 'block', android_package: 'com.google.android.youtube' }] }];
   // Invented labels and usage for the Activity view.
@@ -267,10 +269,141 @@ function fixtureExecution() {
         if (terminal.has(session.state)) session.ended_at = at;
         return [200, session];
       }
-      return fixtureBudget.handle(method, path, body);
+      return fixtureEarn.handle(method, path, body) ?? fixtureBudget.handle(method, path, body);
     }
   };
 }
+
+// Invented goals, tasks and pomodoros so Today, Tasks, the day review and the
+// Earn settings can be clicked through. Levels and the bank are simplified
+// and are not evidence of the server; a pomodoro lasts 25 real minutes.
+const fixtureEarn = (() => {
+  const dayOf = (at: number) => new Date(at + 3 * 3_600_000).toISOString().slice(0, 10);
+  const today = dayOf(Date.now());
+  const settings: Record<string, any> = { enabled: true, work_minutes: 25, break_minutes: 5, long_break_minutes: 15, long_break_every: 4, free_minutes: 0, free_break_minutes: 0,
+    wind_down_minutes: 2, window_minutes: 0, required: [{ kind: 'group', id: 'Fixture morning' }], rules: [{ item: { kind: 'group', id: 'Fixture morning' }, minutes: 12, grayscale: true, until: '11:00' }],
+    recovery: ['Fixture: go outside', 'Fixture: shower'], recovery_minutes: 0 };
+  const goals: Record<string, any>[] = [
+    { id: 1, title: 'Fixture goal: a language', serves: [3], position: 0 },
+    { id: 2, title: 'Fixture goal: skills', serves: [3], position: 1 },
+    { id: 3, title: 'Fixture goal: a job abroad', serves: [], position: 2 }
+  ];
+  const tasks: Record<string, any>[] = [
+    { id: 1, title: 'Fixture task: study', goal_id: 1, kind: 'repeating', weekdays: [], min_minutes: 15, max_minutes: 120, default_minutes: 60, position: 0 },
+    { id: 2, title: 'Fixture task: project', goal_id: 2, kind: 'progressing', weekdays: [], min_minutes: 25, max_minutes: 180, default_minutes: 90, position: 1 },
+    { id: 3, title: 'Fixture task: one form', goal_id: 3, kind: 'one_off', weekdays: [], min_minutes: 25, max_minutes: 50, default_minutes: 25, position: 2 }
+  ];
+  const plans: Record<string, any> = {};
+  const worked: Record<number, number> = { 1: 40, 2: 0, 3: 0 };
+  const done = new Set<number>();
+  const recovery = new Set<string>();
+  const sessions: Record<string, any>[] = [];
+  let bank = 8;
+  const answered = new Set<number>();
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  // Two pomodoros earlier today, one answered.
+  sessions.push({ id: 1, kind: 'work', task_id: 1, task: 'Fixture task: study', started_at: at(-180), ended_at: at(-155), break_end: at(-150), half: true, extended_at: at(-167), answer: 'yes',
+    seen: [{ name: 'fixture-flashcards', minutes: 20 }], insights: { items: [{ name: 'fixture-flashcards', minutes: 20 }, { name: 'Fixture editor', minutes: 5 }], target_share: 0.8, covered_attempts: 1 } });
+  sessions.push({ id: 2, kind: 'work', task_id: 1, task: 'Fixture task: study', started_at: at(-60), ended_at: at(-45), break_end: at(-40),
+    seen: [{ name: 'fixture-video-site', minutes: 9 }, { name: 'fixture-flashcards', minutes: 6 }], insights: { items: [{ name: 'fixture-video-site', minutes: 9 }, { name: 'fixture-flashcards', minutes: 6 }], target_share: 0.4, rabbit_hole: { name: 'fixture-video-site', minutes: 9 } } });
+  answered.add(1);
+  const planFor = (day: string) => plans[day] ?? { day, dead: false, confirmed: false, saved: false,
+    items: tasks.filter(task => !task.archived && !(task.kind === 'one_off' && done.has(task.id))).map(task => ({ task_id: task.id, minutes: task.default_minutes })) };
+  const running = () => sessions.find(session => !session.ended_at || Date.parse(session.break_end) > Date.now());
+  function phaseOf(session: Record<string, any>) {
+    const now = Date.now();
+    if (session.ended_at || now >= Date.parse(session.work_end)) {
+      if (!session.ended_at) session.ended_at = session.work_end;
+      return now < Date.parse(session.break_end) ? 'break' : 'over';
+    }
+    if (session.kind !== 'work') return 'open';
+    return now >= Date.parse(session.work_end) - settings.wind_down_minutes * 60_000 ? 'wind_down' : 'work';
+  }
+  function state() {
+    const plan = planFor(today);
+    const work = settings.work_minutes;
+    const live = running();
+    const phase = live ? phaseOf(live) : 'over';
+    const stateTasks = plan.items.map((item: any) => {
+      const task = tasks.find(row => row.id === item.task_id)!;
+      const target = item.minutes;
+      const levels = [Math.floor(work / 2), Math.max(Math.floor(work / 2) + 1, Math.floor(target / 2)), target];
+      const minutes = worked[task.id] ?? 0;
+      const level = done.has(task.id) ? 3 : levels.filter(value => minutes >= value).length;
+      return { id: task.id, title: task.title, goal: goals.find(goal => goal.id === task.goal_id)?.title, target, worked: minutes, level, levels,
+        next_level_in: level >= 3 ? 0 : levels[level] - minutes, done: level >= 3, started: minutes > 0 };
+    });
+    const unanswered = sessions.filter(session => session.kind === 'work' && session.ended_at && !answered.has(session.id)).pop();
+    const groupDone = process.env.TELEMETRY_PANEL_FIXTURE_GATE === '1';
+    return {
+      enabled: settings.enabled, day: today, dead: plan.dead, confirmed: plan.confirmed, tasks: stateTasks,
+      gate: plan.dead ? { met: recovery.size > 0, needs: [] } : { met: groupDone, needs: groupDone ? [] : [{ kind: 'group', id: 'Fixture morning' }] },
+      bank: { minutes: bank, grayscale_minutes: plan.dead ? bank : 4, expires: [{ minutes: 4, at: new Date(`${today}T08:00:00Z`).toISOString() }] },
+      free: stateTasks.length > 0 && stateTasks.every((task: any) => task.done) && !plan.dead,
+      session: live && phase !== 'over' ? { ...live, phase, phase_end: phase === 'break' ? live.break_end : live.work_end } : null,
+      question: unanswered && phase !== 'break' ? { session_id: unanswered.id, task: unanswered.task, seen: unanswered.seen, insights: unanswered.insights } : null,
+      recovery: settings.recovery.map((item: string) => ({ item, done: recovery.has(item) })),
+      settings
+    };
+  }
+  return {
+    settings,
+    handle(method: string, path: string, body: any): [number, unknown] | undefined {
+      if (process.env.TELEMETRY_PANEL_FIXTURE_EARN !== '1' && path.startsWith('/earn')) return undefined;
+      if (path === '/earn/today') return [200, { earn: state() }];
+      const dayMatch = path.match(/^\/earn\/day\/(\d{4}-\d{2}-\d{2})$/);
+      if (dayMatch) {
+        const value = dayMatch[1] === today ? state() : { ...state(), day: dayMatch[1], session: null, question: null };
+        const rows = dayMatch[1] === today ? sessions.map(session => ({ ...session, answer: answered.has(session.id) ? session.answer ?? 'yes' : null })) : [];
+        return [200, { earn: { ...value, review: { sessions: rows, habits: [{ id: 1, name: 'Fixture walk', done: true }, { id: 3, name: 'Fixture stretch', done: false }],
+          distraction_minutes: 34, breaks: { taken: 2, urgent: 0 }, insight: 'Fixture insight: the agent writes one line here when it has one.' } } }];
+      }
+      if (path === '/goals' && method === 'GET') return [200, { goals }];
+      if (path === '/goals' && method === 'POST') { goals.push({ id: goals.length + 1, serves: [], position: goals.length, ...body }); return [201, { goal: goals[goals.length - 1] }]; }
+      const goalPatch = path.match(/^\/goals\/(\d+)$/);
+      if (goalPatch && method === 'PATCH') { const goal = goals.find(row => row.id === Number(goalPatch[1])); if (!goal) return [404, {}]; Object.assign(goal, body); return [200, { goal }]; }
+      if (path === '/tasks' && method === 'GET') return [200, { tasks }];
+      if (path === '/tasks' && method === 'POST') { tasks.push({ id: tasks.length + 1, weekdays: [], position: tasks.length, ...body }); return [201, { task: tasks[tasks.length - 1] }]; }
+      const taskPatch = path.match(/^\/tasks\/(\d+)$/);
+      if (taskPatch && method === 'PATCH') { const task = tasks.find(row => row.id === Number(taskPatch[1])); if (!task) return [404, {}]; Object.assign(task, body); return [200, { task }]; }
+      const taskDone = path.match(/^\/tasks\/(\d+)\/(done|undone)$/);
+      if (taskDone && method === 'POST') { if (taskDone[2] === 'done') done.add(Number(taskDone[1])); else done.delete(Number(taskDone[1])); return [200, { earn: state() }]; }
+      const planMatch = path.match(/^\/earn\/plan\/(\d{4}-\d{2}-\d{2})$/);
+      if (planMatch && method === 'GET') return [200, { plan: planFor(planMatch[1]) }];
+      if (planMatch && method === 'PUT') { plans[planMatch[1]] = { day: planMatch[1], dead: body.dead, items: body.items, confirmed: !!body.confirm, saved: true }; return [200, { plan: plans[planMatch[1]] }]; }
+      if (path === '/earn/sessions' && method === 'GET') return [200, { sessions }];
+      if (path === '/earn/sessions' && method === 'POST') {
+        const live = running();
+        if (live && phaseOf(live) !== 'over') return [409, { error: { detail: 'a session or break is running' } }];
+        const first = body.kind === 'work' && !sessions.some(session => session.task_id === body.task_id);
+        const length = body.kind === 'work' ? (first ? settings.work_minutes / 2 : settings.work_minutes) : Math.min(bank, 12);
+        if (body.kind === 'window') bank = Math.max(0, bank - length);
+        const task = tasks.find(row => row.id === body.task_id);
+        const number = sessions.filter(session => session.kind === 'work').length + 1;
+        sessions.push({ id: sessions.length + 1, kind: body.kind, task_id: body.task_id ?? null, task: task?.title, started_at: at(0), work_end: at(length), break_end: at(length + 5), half: first, number, grayscale: body.kind === 'window' });
+        return [201, { session: sessions[sessions.length - 1] }];
+      }
+      const stop = path.match(/^\/earn\/sessions\/(\d+)\/stop$/);
+      if (stop && method === 'POST') {
+        const session = sessions.find(row => row.id === Number(stop[1]));
+        if (!session) return [404, {}];
+        const minutes = Math.max(1, Math.round((Date.now() - Date.parse(session.started_at)) / 60_000));
+        if (session.task_id) worked[session.task_id] = (worked[session.task_id] ?? 0) + minutes;
+        if (body.done && session.task_id) done.add(session.task_id);
+        session.ended_at = at(0);
+        session.work_end = session.ended_at;
+        session.break_end = at(5);
+        session.done = !!body.done;
+        return [200, { session }];
+      }
+      const answer = path.match(/^\/earn\/sessions\/(\d+)\/answer$/);
+      if (answer && method === 'POST') { const session = sessions.find(row => row.id === Number(answer[1])); if (!session) return [404, {}]; session.answer = body.answer; session.note = body.note; answered.add(session.id); return [200, { session }]; }
+      if (path === '/earn/break/urgent' && method === 'POST') { const live = running(); if (live) { live.break_end = at(0); live.urgent_at = at(0); } return [200, {}]; }
+      if (path === '/earn/recovery' && method === 'POST') { recovery.add(body.item); bank += 3; return [200, { earn: state() }]; }
+      return undefined;
+    }
+  };
+})();
 
 // Invented habits, budget and door so the Habits view and the door screen
 // can be clicked through. Numbers are the contract's examples, not the
@@ -280,7 +413,7 @@ const fixtureBudget = (() => {
   const today = dayOf(Date.now());
   const addDays = (day: string, delta: number) => { const at = new Date(`${day}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + delta); return at.toISOString().slice(0, 10); };
   const habits: Record<string, any>[] = [
-    { id: 1, name: 'Fixture walk', position: 0, weekdays: [], created_day: addDays(today, -300) },
+    { id: 1, name: 'Fixture walk', position: 0, weekdays: [], created_day: addDays(today, -300), group: 'Fixture morning' },
     { id: 2, name: 'Fixture reading', position: 1, weekdays: [1, 3, 5], created_day: addDays(today, -120) },
     { id: 3, name: 'Fixture stretch', position: 2, weekdays: [], created_day: addDays(today, -40) },
     { id: 4, name: 'Fixture old habit', position: 3, weekdays: [], archived: true, created_day: addDays(today, -365), archived_day: addDays(today, -200) }
@@ -450,7 +583,8 @@ function fixtureAPI(): Plugin {
           return;
         }
         if (path.startsWith('/execution') || path.startsWith('/plans') || path.startsWith('/activities') || path.startsWith('/activity') || path.startsWith('/policy') || path.startsWith('/context-rules') || path.startsWith('/openings') || path.startsWith('/morning') || path.startsWith('/lock') || path === '/planning/settings' ||
-          path.startsWith('/budget') || path.startsWith('/door') || path.startsWith('/habits') || path === '/reasons' || path.startsWith('/device/')) {
+          path.startsWith('/budget') || path.startsWith('/door') || path.startsWith('/habits') || path === '/reasons' || path.startsWith('/device/') ||
+          path.startsWith('/earn') || path.startsWith('/goals') || path.startsWith('/tasks')) {
           let raw = '';
           request.on('data', chunk => raw += chunk);
           request.on('end', () => {
