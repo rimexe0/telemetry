@@ -217,14 +217,19 @@ func minutesOf(b Bedtime) [1440]bool {
 	return minutes
 }
 
+// neverWaits is a looser check under which no change waits for the next day.
+func neverWaits[T any](_, _ T) bool { return false }
+
 // BedtimeAt is the bedtime in force at an instant.
 func (c Config) BedtimeAt(at time.Time) Bedtime {
 	return ruleAt(c.Timezone, c.Bedtime, c.BedtimeNext, c.BedtimeNextFrom, at)
 }
 
-// WithBedtime sets bedtime as of now; a looser one waits for the next day.
+// WithBedtime sets bedtime as of now. Every bedtime change applies at once,
+// looser ones included (owner decision 2026-11-29); Looser still marks a
+// change as loosening for the loophole record and the settings lock.
 func (c Config) WithBedtime(next Bedtime, now time.Time) Config {
-	c.Bedtime, c.BedtimeNext, c.BedtimeNextFrom = withRule(c.Timezone, c.Bedtime, c.BedtimeNext, c.BedtimeNextFrom, next, Bedtime.Looser, now, c.NextDay(now))
+	c.Bedtime, c.BedtimeNext, c.BedtimeNextFrom = withRule(c.Timezone, c.Bedtime, c.BedtimeNext, c.BedtimeNextFrom, next, neverWaits[Bedtime], now, c.NextDay(now))
 	return c
 }
 

@@ -244,14 +244,15 @@ func TestPostgresACorrectionNeverAsksLessThanBefore(t *testing.T) {
 	if _, _, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{Bedtime: &tighter}, "a little more again"); err != nil {
 		t.Fatal(err)
 	}
-	// Off asks less than the first bedtime: it waits for the next day.
+	// Off asks less than the first bedtime, and still applies at once: no
+	// bedtime change waits (owner decision 2026-11-29).
 	off := policy.Bedtime{}
 	_, config, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{Bedtime: &off}, "off")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !config.BedtimeAt(now).Enabled || config.BedtimeNext == nil || config.BedtimeNextFrom == "" {
-		t.Fatalf("switching off applied at once: %+v next %+v from %q", config.Bedtime, config.BedtimeNext, config.BedtimeNextFrom)
+	if config.BedtimeAt(now).Enabled || config.BedtimeNext != nil || config.BedtimeNextFrom != "" {
+		t.Fatalf("switching off waited: %+v next %+v from %q", config.Bedtime, config.BedtimeNext, config.BedtimeNextFrom)
 	}
 }
 

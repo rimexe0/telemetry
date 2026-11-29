@@ -31,20 +31,17 @@ func TestLooseningWaitsForTheWakeTimeAfterTheNextBedtime(t *testing.T) {
 		}
 	}
 
+	// Bedtime itself no longer waits (owner decision 2026-11-29): a later
+	// or switched-off bedtime applies at once.
 	now := at(17, 23, 59)
-	off := Bedtime{Enabled: false, Start: "00:00", End: "08:00", WindDownMinutes: 65}
-	changed := config.WithBedtime(off, now)
-	for _, check := range []time.Time{at(18, 0, 0), at(18, 2, 0), at(18, 7, 59)} {
-		if !changed.BedtimeAt(check).Enabled {
-			t.Fatalf("bedtime off at %v, before the wake time after the night", check)
-		}
-	}
-	if changed.BedtimeAt(at(18, 8, 0)).Enabled {
-		t.Fatal("bedtime still on at 08:00 the next morning")
+	later := Bedtime{Enabled: true, Start: "01:00", End: "09:00", WindDownMinutes: 65}
+	changed := config.WithBedtime(later, now)
+	if got := changed.BedtimeAt(now); got != later || changed.BedtimeNext != nil {
+		t.Fatalf("a later bedtime waited: in force %+v, next %+v", got, changed.BedtimeNext)
 	}
 
-	// The same holds for every rule that waits: here the extension rule's
-	// longer quiet time.
+	// Every rule that still waits starts at the wake time: here the
+	// extension rule's longer quiet time.
 	config.Extension = ExtensionRule{Enabled: true, QuietSeconds: 30}
 	slower := config.WithExtensionRule(ExtensionRule{Enabled: true, QuietSeconds: 600}, now)
 	if slower.ExtensionRuleAt(at(18, 1, 0)).QuietSeconds != 30 || slower.ExtensionRuleAt(at(18, 8, 0)).QuietSeconds != 600 {
