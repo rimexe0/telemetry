@@ -50,7 +50,7 @@ func TestLooserSettingsLock(t *testing.T) {
 	}
 }
 
-func TestBedtimeLocksScreensAndKeepsEssentials(t *testing.T) {
+func TestBedtimeClosesOnlyDistractions(t *testing.T) {
 	location, _ := time.LoadLocation("Europe/Istanbul")
 	at := func(hour, minute int) time.Time { return time.Date(2026, 10, 30, hour, minute, 0, 0, location) }
 	config := outsideConfig(OutsideRule{})
@@ -60,7 +60,9 @@ func TestBedtimeLocksScreensAndKeepsEssentials(t *testing.T) {
 	}
 	for _, instant := range []time.Time{at(23, 45), at(3, 0)} {
 		decision := Evaluate(config, 1, Facts{PlanExists: true, Openings: []Opening{{ID: 1, Purpose: "x", All: true, Until: instant.Add(time.Hour)}}}, instant)
-		if decision.Mode != ModeBedtime || !decision.LockScreen || !decision.BlockAll || len(decision.AlwaysAllowed.AndroidPackages) == 0 {
+		// Only the distractions are closed: no screen lock, nothing else blocked,
+		// and an opening does not lift bedtime.
+		if decision.Mode != ModeBedtime || decision.LockScreen || decision.BlockAll || len(decision.BlockedGroups) == 0 {
 			t.Fatalf("%v: %+v", instant, decision)
 		}
 	}
@@ -72,7 +74,7 @@ func TestBedtimeLocksScreensAndKeepsEssentials(t *testing.T) {
 		t.Fatalf("emergency: %+v", decision)
 	}
 	segments := Timeline(config, 1, Facts{PlanExists: true}, at(23, 0), at(23, 59))
-	if len(segments) != 2 || !segments[1].From.Equal(at(23, 30).UTC()) || !segments[1].Decision.LockScreen {
+	if len(segments) != 2 || !segments[1].From.Equal(at(23, 30).UTC()) || segments[1].Decision.Mode != ModeBedtime || segments[1].Decision.LockScreen {
 		t.Fatalf("timeline: %+v", segments)
 	}
 }

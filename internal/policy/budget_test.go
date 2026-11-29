@@ -149,7 +149,7 @@ func TestDoorOpensThroughHoldsAndBedtime(t *testing.T) {
 	if !inBed.Grayscale {
 		t.Fatal("the door does not end the wind-down's grayscale")
 	}
-	if locked := Evaluate(config, 1, Facts{Door: night}, at(27, 1, 11)); locked.Mode != ModeBedtime || !locked.LockScreen {
+	if locked := Evaluate(config, 1, Facts{Door: night}, at(27, 1, 11)); locked.Mode != ModeBedtime || locked.LockScreen {
 		t.Fatalf("bedtime after the door = %+v", locked)
 	}
 	segments := Timeline(config, 1, Facts{Door: night}, at(27, 0, 30), at(27, 2, 0))

@@ -41,7 +41,7 @@ const lockNotes = "settings_lock is the owner's: during its windows (none means 
 	"including openings, labels that stop being distractions or become essential, unblocking apps, reverting stricter changes, and loosening any rule. " +
 	"Only a PIN held by someone else, entered in the panel during pin_windows, lifts it for unlock_minutes; you never ask for, hold or enter the PIN. " +
 	"When a change is refused because of the lock, say so plainly and do not look for another way to the same result. " +
-	"bedtime locks the owner's screens during its hours without closing anything, so agents keep running; the phone keeps only its essentials. " +
+	"bedtime closes only distractions during its hours; everything else on every device stays usable (owner 2026-11-30). " +
 	"extension hides (never quits) a browser on the Mac whose Telemetry extension has been quiet for quiet_seconds while sites are blocked; its Extensions page stays usable to switch the extension back on. Once on, the extension rule cannot be switched off by you or the panel (owner decision 2026-11-22); do not offer to."
 
 type WindowIO struct {
