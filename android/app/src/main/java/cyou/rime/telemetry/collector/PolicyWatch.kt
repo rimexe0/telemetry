@@ -24,6 +24,7 @@ object PolicyWatch {
         // Habit edits and ticks made while the server was down go out first, oldest first.
         if (fetch) runCatching { HabitEdits.flush(context) }
         if (fetch) runCatching { HabitTicks.flush(context) }
+        if (fetch) runCatching { EarnActions.flush(context) }
         if (fetch) NowCache.refresh(context)
         val entry = NowCache.read(context)
         IncidentWatch.check(context, entry?.json)
@@ -39,6 +40,8 @@ object PolicyWatch {
         runCatching { GuardRoot.collectAttempts(context) }
         runCatching { Grayscale.reconcile(context, decision) }
         runCatching { TelemetryNotificationListenerService.connected?.quietBlocked() }
+        // The break screen, focus mode and the running session's notification.
+        runCatching { EarnRuntime.apply(context) }
         // The widget follows each cycle: a new day or an old copy shows even while offline.
         HabitWidgets.changed(context)
         val bypassed = decision?.active == true && !PolicyEvents.blockingEnabled(context)

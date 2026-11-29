@@ -108,6 +108,8 @@ class TelemetryCollectionService : Service() {
             override fun onReceive(context: Context, intent: Intent) {
                 scope.launch(Dispatchers.IO) {
                     runCatching { PolicyWatch.check(this@TelemetryCollectionService) }
+                    // The first unlock of the day opens the plan screen while today's plan is not confirmed.
+                    if (intent.action == Intent.ACTION_USER_PRESENT) runCatching { EarnRuntime.unlocked(this@TelemetryCollectionService) }
                     startWatching()
                 }
             }
