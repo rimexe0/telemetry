@@ -1,0 +1,35 @@
+{
+  "fetched_at": "2026-11-29T13:20:05.123456Z",
+  "now": {
+    "fingerprint": "f1",
+    "timeline": [
+      {"from": "2026-11-29T13:00:00Z", "to": "2026-11-29T13:25:00Z",
+       "decision": {"at": "2026-11-29T13:00:00Z", "mode": "work", "reason": "Working on Japanese.", "policy_version": 9,
+                    "block_all": false, "focus": true, "blocked_groups": [], "blocked": {}, "always_allowed": {}, "basis": []}},
+      {"from": "2026-11-29T13:25:00Z", "to": "2026-11-29T13:30:00Z",
+       "decision": {"at": "2026-11-29T13:25:00Z", "mode": "break", "reason": "Break.", "policy_version": 9,
+                    "block_all": true, "rest": true, "focus": true, "blocked_groups": [], "blocked": {}, "always_allowed": {}, "basis": []}},
+      {"from": "2026-11-29T13:30:00Z", "to": "2026-11-29T15:30:00Z",
+       "decision": {"at": "2026-11-29T13:30:00Z", "mode": "closed", "reason": "Distractions open when earned.", "policy_version": 9,
+                    "block_all": false, "focus": true, "blocked_groups": [], "blocked": {}, "always_allowed": {}, "basis": []}}
+    ],
+    "earn": {
+      "enabled": true, "day": "2026-11-29", "dead": false, "confirmed": true,
+      "tasks": [{"id": 3, "title": "Japanese", "goal": "Learn Japanese",
+        "target": 90, "min": 15, "max": 120, "worked": 40, "level": 2, "levels": [12, 45, 90],
+        "next_level_in": 50, "done": false, "started": true}],
+      "gate": {"met": false, "needs": ["Morning routine", "Anki reviews"]}, "can_open": false, "open_reason": "Open after Morning routine",
+      "bank": {"minutes": 8, "grayscale_minutes": 0, "expires": []},
+      "free": false,
+      "session": {"id": 41, "kind": "work", "task_id": 3, "phase": "work",
+        "started_at": "2026-11-29T13:00:00Z", "work_end": "2026-11-29T13:25:00Z", "break_end": "2026-11-29T13:30:00Z", "half": false,
+        "phase_end": "2026-11-29T13:23:00Z", "wind_down": "2026-11-29T13:23:00Z", "number": 3, "long_break": false,
+        "task": "Japanese", "day": "2026-11-29", "minutes": 25, "break_minutes": 5, "created_at": "2026-11-29T13:00:00Z"},
+      "question": {"session_id": 41, "task_id": 3, "task": "Japanese", "from": "2026-11-29T13:00:00Z", "to": "2026-11-29T13:25:00Z",
+        "insights": {"seen": [{"kind": "site", "name": "ankiweb.net", "minutes": 12, "device": "mac", "known": true}],
+          "minutes": 23, "on_task_share": 0.8, "distraction_minutes": 2.2, "rabbit_hole": {"kind": "site", "name": "youtube.com", "minutes": 4, "device": "mac", "known": false}}},
+      "recovery": [{"item": "Go outside", "done": true}],
+      "settings": {"enabled": true, "work_minutes": 25, "break_minutes": 5, "wind_down_minutes": 2, "window_minutes": 12}
+    }
+  }
+}
