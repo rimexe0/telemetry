@@ -386,7 +386,7 @@ struct BankRow: View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles").font(.system(size: 12)).foregroundStyle(minutes > 0 ? Palette.notice : Palette.muted)
             VStack(alignment: .leading, spacing: 1) {
-                Text(minutes > 0 ? "\(minutes) min earned" + (gray ? ", grayscale" : "") : "Nothing earned yet")
+                Text(minutes > 0 ? "Distractions: \(minutes) min" + (gray ? ", grayscale" : "") : "Distractions: none yet")
                     .font(.system(size: 12, weight: .medium))
                 if !needs.isEmpty {
                     Text("Opens after \(needs.joined(separator: ", "))").font(.system(size: 11)).foregroundStyle(Palette.muted)

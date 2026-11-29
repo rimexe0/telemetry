@@ -71,6 +71,8 @@ struct WelcomeView: View {
     var close: () -> Void = {}
     @State var page = 0
     @State private var forward = true
+    @State private var opened = Date()
+    @Environment(\.colorScheme) private var scheme
 
     static let pages = 5
     static let size = NSSize(width: 520, height: 530)
@@ -91,7 +93,9 @@ struct WelcomeView: View {
         .padding(.top, 40)
         .padding(.bottom, 24)
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(WelcomeBackdrop(page: page))
+        // The first page is the break's black page: light text on it.
+        .environment(\.colorScheme, page == 0 ? .dark : scheme)
+        .background(WelcomeBackdrop(page: page, opened: opened, still: still))
         .onAppear { if !still { watch.start() } }
         .onDisappear { watch.stop() }
     }
@@ -148,20 +152,36 @@ struct WelcomeView: View {
     }
 }
 
-/// A faint green light from below on the first page that settles as the
-/// pages turn.
+/// The first page is the break's near-black page with one slow drop
+/// blooming behind the words; turning the page fades it into a faint green
+/// light from above that stays.
 private struct WelcomeBackdrop: View {
     let page: Int
+    let opened: Date
+    let still: Bool
+
+    /// One ember drop, landing just after the window opens, behind the text.
+    static let painting = Painting(drops: [
+        Painting.Drop(kind: .task, x: 0.42, y: 0.6, radius: 0.34, lands: 0.6, spread: 22, phases: [1.1, 4.0, 2.6]),
+    ])
+
     var body: some View {
         GeometryReader { geometry in
-            Ellipse()
-                .fill(EllipticalGradient(colors: [Palette.done.opacity(0.28), .clear], center: .center,
-                                         startRadiusFraction: 0, endRadiusFraction: 0.5))
-                .frame(width: geometry.size.width * 1.3, height: geometry.size.height * 0.7)
-                .position(x: geometry.size.width / 2, y: page == 0 ? geometry.size.height * 0.18 : -geometry.size.height * 0.1)
-                .opacity(page == 0 ? 1 : 0.45)
-                .animation(.easeInOut(duration: 1.6), value: page)
+            ZStack {
+                Ellipse()
+                    .fill(EllipticalGradient(colors: [Palette.done.opacity(0.28), .clear], center: .center,
+                                             startRadiusFraction: 0, endRadiusFraction: 0.5))
+                    .frame(width: geometry.size.width * 1.3, height: geometry.size.height * 0.7)
+                    .position(x: geometry.size.width / 2, y: -geometry.size.height * 0.1)
+                    .opacity(page == 0 ? 0 : 0.45)
+                DropPage {
+                    DropsView(painting: Self.painting, start: opened, frozen: still ? 30 : nil, paused: page != 0)
+                }
+                .opacity(page == 0 ? 1 : 0)
+            }
+            .animation(.easeInOut(duration: 1.6), value: page)
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
     }
 }
@@ -213,72 +233,34 @@ private extension View {
 
 // MARK: Pages
 
-/// What it is for. The ring draws itself slowly, a ripple leaves it once,
-/// and it keeps turning very slowly while the light breathes.
+/// What it is for, on the black page while one drop blooms behind it.
 private struct IntroPage: View {
     let still: Bool
-    @State private var drawn = false
-    @State private var turning = false
-    @State private var breathing = false
-    @State private var ripple = false
     @State private var words = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StepLabel(text: "1 of 5")
-            ring
-                .frame(maxWidth: .infinity)
-                .frame(height: 210)
-            Text("Start the work\nyou meant to do.")
-                .font(.system(size: 32, weight: .semibold, design: .rounded))
+            Spacer(minLength: 0)
+            Text("Do the thing\nyou planned.")
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .lineSpacing(2)
+                .foregroundStyle(.white.opacity(0.95))
                 .opacity(still || words ? 1 : 0)
                 .offset(y: still || words ? 0 : 10)
                 .blur(radius: still || words ? 0 : 6)
-            Text("Telemetry helps you start your tasks, stay with them, and come back when you drift. Distractions are earned by the work, never free by default.")
+            Text("Tasks in pomodoros. Distractions open when you've earned them. Breaks are real rest.")
                 .font(.system(size: 14))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(.white.opacity(0.7))
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
                 .arrive(still, after: 2.6, for: 1.8)
+            Spacer(minLength: 0).frame(height: 70)
         }
         .onAppear {
             guard !still else { return }
-            withAnimation(.easeInOut(duration: 3.4).delay(0.4)) { drawn = true }
-            withAnimation(.easeOut(duration: 3.2).delay(3.0)) { ripple = true }
             withAnimation(.easeOut(duration: 2.0).delay(1.8)) { words = true }
-            withAnimation(.linear(duration: 120).repeatForever(autoreverses: false)) { turning = true }
-            withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: true).delay(1)) { breathing = true }
-        }
-    }
-
-    private var ring: some View {
-        let shown = still || drawn
-        return ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [Palette.done.opacity(breathing ? 0.42 : 0.26), .clear], center: .center, startRadius: 0, endRadius: 110))
-                .frame(width: 220, height: 220)
-                .blur(radius: 18)
-            Circle()
-                .stroke(Palette.line.opacity(0.6), lineWidth: 1)
-                .frame(width: 96, height: 96)
-            Circle()
-                .stroke(Palette.done.opacity(0.6), lineWidth: 1)
-                .frame(width: 96, height: 96)
-                .scaleEffect(ripple ? 2.1 : 1)
-                .opacity(ripple || still ? 0 : (drawn ? 0.9 : 0))
-            Circle()
-                .trim(from: 0, to: shown ? 0.76 : 0.001)
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .frame(width: 96, height: 96)
-                .rotationEffect(.degrees(-90 + 35))
-                .rotationEffect(.degrees(turning ? 360 : 0))
-            Circle()
-                .fill(Palette.done)
-                .frame(width: 8, height: 8)
-                .opacity(shown ? 1 : 0)
-                .scaleEffect(breathing ? 1.15 : 0.9)
         }
     }
 }
@@ -287,7 +269,7 @@ private struct FeaturesPage: View {
     let still: Bool
     private let rows: [(String, String, String)] = [
         ("timer", "Tasks and pomodoros", "One click to start. Half a pomodoro is enough to begin."),
-        ("sparkles", "Earned distractions", "Closed each morning. Work and habits open them."),
+        ("sparkles", "Distractions", "Closed each morning. Work and habits open them."),
         ("leaf", "Real breaks", "The screen rests with you. Nothing else shows."),
         ("checkmark.circle", "Habits", "Yours, ticked by you or by where you go."),
         ("moon", "Evening review", "What happened today, and tomorrow's plan."),
@@ -322,7 +304,7 @@ private struct DayPage: View {
         ("Morning", "Your plan opens. One click to confirm.", false),
         ("Start a task", "Everything goes quiet.", false),
         ("Break", "Away from the screen. Nothing pings you.", true),
-        ("Earned time", "Open it when you want, after a break.", false),
+        ("Distractions", "Open them when you want, after a break.", false),
         ("Evening", "The day in a few lines, then tomorrow.", false),
     ]
 
@@ -452,16 +434,16 @@ private struct SetupPage: View {
         VStack(alignment: .leading, spacing: 0) {
             StepLabel(text: "Your setup").padding(.bottom, 10)
             PageTitle(text: "Make it yours")
-            Text("Telemetry starts empty. Your goals, tasks, habits and what earns distractions are yours to add; this app makes none of them.")
+            Text("Telemetry starts empty. Your goals, tasks, habits and what opens distractions are yours to add; this app makes none of them.")
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 14)
                 .arrive(still, after: 0.15)
             VStack(alignment: .leading, spacing: 10) {
-                place("iphone", "On the phone", "Telemetry → Setup walks through goals, tasks, habits and earning.")
+                place("iphone", "On the phone", "Telemetry → Setup walks through goals, tasks, habits and distractions.")
                     .arrive(still, after: 0.35)
-                place("macwindow", "In the panel", "Tasks for goals and tasks, Habits for habits, Settings → Earn for what opens distractions and the pomodoro lengths.")
+                place("macwindow", "In the panel", "Tasks for goals and tasks, Habits for habits, Settings → Distractions for what opens them and the pomodoro lengths.")
                     .arrive(still, after: 0.55)
             }
             Text("Open this again from the menu bar: What Telemetry does.")

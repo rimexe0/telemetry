@@ -3,7 +3,7 @@ import SwiftUI
 import TelemetryCore
 
 /// `--render <dir>`: draws the panel in every demo scenario, the plan, the
-/// wind-down card, the welcome's pages and a break frame to PNG files without starting the app,
+/// wind-down card, the welcome's pages and break frames to PNG files without starting the app,
 /// for looking at layouts where no window may open. Glass and materials
 /// are drawn flat here.
 @MainActor
@@ -26,7 +26,10 @@ enum Render {
                     write(PlanPreview(model: model), "plan-\(suffix)", scheme, directory)
                 }
                 if scenario == "break" && scheme == .dark {
-                    write(BreakView(model: model, primary: true).frame(width: 1440, height: 900), "break", scheme, directory)
+                    // The break painting at its start (black), early, in the middle and at the end.
+                    for (name, seconds) in [("0-black", 1.0), ("1-early", 50.0), ("2-middle", 150.0), ("3-end", 299.0)] {
+                        write(BreakView(model: model, primary: true, frozen: seconds).frame(width: 1440, height: 900), "break-\(name)", scheme, directory)
+                    }
                     write(StartBloom(title: "Japanese", subtitle: "25 min", warm: false).frame(width: 1440, height: 900), "start", scheme, directory)
                 }
             }
