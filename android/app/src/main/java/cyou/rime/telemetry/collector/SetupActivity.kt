@@ -59,7 +59,7 @@ import cyou.rime.telemetry.collector.ui.LocalNotices
 import cyou.rime.telemetry.collector.ui.Notice
 import cyou.rime.telemetry.collector.ui.PermissionsContent
 import cyou.rime.telemetry.collector.ui.ReadyContent
-import cyou.rime.telemetry.collector.ui.SendingButton
+import cyou.rime.telemetry.collector.ui.BigButton
 import cyou.rime.telemetry.collector.ui.SetupPage
 import cyou.rime.telemetry.collector.ui.SkipNext
 import cyou.rime.telemetry.collector.ui.Small
@@ -198,7 +198,6 @@ class SetupActivity : ComponentActivity() {
     private var draftTouched = false
     private var anyHabit by mutableStateOf(false)
     /** Set once Ready's button was tapped; the server's answer shows under it. */
-    private var saving by mutableStateOf(false)
 
     private val pairingFlow: PairingFlow by lazy {
         PairingFlow(this, lifecycleScope, onStatus = {
@@ -389,22 +388,16 @@ class SetupActivity : ComponentActivity() {
             }
             SetupScreen.READY -> {
                 val alreadyOn = settings.policy.value?.earn?.optBoolean("enabled") == true
-                val answer = settings.notices[SettingsChange.EARN]
-                val queued = settings.waiting.any { it.kind == SettingsChange.EARN }
-                val sending = saving && answer == null && (settings.sendingNow || !queued)
                 SetupPage(shown, onBack, buttons = {
                     when {
-                        saving && !sending -> SkipNext(null, next = "Done") { finishSetup() }
-                        alreadyOn -> SendingButton("Save", sending) { save(enabled = true) }
+                        alreadyOn -> BigButton("Save") { save(enabled = true) }
                         else -> androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                            SendingButton("Not yet", sending, Modifier.weight(1f), filled = false) { save(enabled = false) }
-                            SendingButton("Turn on earned distractions", sending, Modifier.weight(1f)) { save(enabled = true) }
+                            BigButton("Not yet", Modifier.weight(1f), filled = false) { save(enabled = false) }
+                            BigButton("Turn on earned distractions", Modifier.weight(1f)) { save(enabled = true) }
                         }
                     }
                 }) {
                     ReadyContent(draft, setup, alreadyOn)
-                    if (saving && !sending) Small(answer ?: "Waiting to be sent. It goes once the server can be reached; until then nothing changes.",
-                        Modifier.padding(top = 4.dp), color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
@@ -413,7 +406,9 @@ class SetupActivity : ComponentActivity() {
     /**
      * Ready's buttons: the earn settings go to the server as Settings sends
      * them (PUT /v1/policy/config with this phone's panel session), with
-     * earning on or off. Nothing changed and off: nothing is sent.
+     * earning on or off. Nothing changed and off: nothing is sent. Saved on
+     * the phone and closed at once (owner 2026-11-30: nothing waits); the app
+     * sends it, and says so if the server refuses it.
      */
     private fun save(enabled: Boolean) {
         if (debugScreen != null) return
@@ -423,8 +418,8 @@ class SetupActivity : ComponentActivity() {
             finishSetup()
             return
         }
-        saving = true
         settings.saveEarn(next.toJson())
+        finishSetup()
     }
 
     private fun finishSetup() {

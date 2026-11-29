@@ -29,6 +29,17 @@ class BlockPolicyTest {
     }
 
     @Test
+    fun aNewAnswerIsReadAfreshAfterTheParsedOneIsReused() {
+        val at = Instant.parse("2026-09-28T07:00:00Z")
+        assertEquals("work", BlockPolicy.at(json, at)?.mode)
+        assertEquals("work", BlockPolicy.at(json, at)?.mode)
+        val changed = json.replace("\"mode\":\"work\"", "\"mode\":\"focus\"")
+        assertEquals("focus", BlockPolicy.at(changed, at)?.mode)
+        assertEquals("work", BlockPolicy.at(String(json.toCharArray()), at)?.mode)
+        assertNull(BlockPolicy.at("{}", at))
+    }
+
+    @Test
     fun leisureBlocksNothing() {
         val decision = BlockPolicy.at(json, Instant.parse("2026-09-28T10:00:00Z"))
         assertFalse(decision!!.active)

@@ -81,6 +81,8 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     companion object {
         private const val REFRESH_MS = 60_000L
+        /** An answer fetched or confirmed this recently is not fetched again. */
+        private val RECENT: Duration = Duration.ofSeconds(45)
         /** The year's heatmap is fetched at most this often. */
         private val YEAR_EVERY: Duration = Duration.ofMinutes(10)
         /** Goals, tasks and plans are fetched at most this often while Today is open. */
@@ -114,7 +116,8 @@ class MainActivity : ComponentActivity() {
     /** Why an edit on the Habits screen was refused, once. */
     private var editNotice by mutableStateOf<String?>(null)
     private var doorNotice by mutableStateOf<String?>(null)
-    private var doorBusy by mutableStateOf(false)
+    /** A door asked for or cancelled here that the server has not answered yet. */
+    private var doorPending by mutableStateOf(DoorPending())
     /** The habit whose rule is being picked on the Habits place, or null. */
     private var pickingRule by mutableStateOf<Long?>(null)
     /** Edit mode on the Habits place, kept while a rule's place is picked. */
@@ -210,6 +213,8 @@ class MainActivity : ComponentActivity() {
         savedAt = NowCache.read(this)?.fetchedAt
         HabitTicks.takeNotice(this)?.let { notice = it }
         HabitEdits.takeNotice(this)?.let { editNotice = it }
+        doorPending = Door.pending(this)
+        Door.takeNotice(this)?.let { doorNotice = it }
         earnActions = EarnActions.queue(this).entries()
         EarnRuntime.apply(this)
         EarnActions.takeNotice(this)?.let { earnNotice = it }
@@ -232,8 +237,10 @@ class MainActivity : ComponentActivity() {
             runCatching { HabitEdits.flush(this@MainActivity) }
             runCatching { HabitTicks.flush(this@MainActivity) }
             runCatching { EarnActions.flush(this@MainActivity) }
-            // Keeps the policy the block screen reads fresh while the app is open.
-            val fresh = runCatching { NowCache.refresh(this@MainActivity) }.getOrNull() != null
+            runCatching { Door.flush(this@MainActivity) }
+            // Keeps the policy the block screen reads fresh while the app is open; an answer
+            // the collection service's waiting request just confirmed is not fetched again.
+            val fresh = NowCache.fresh(this@MainActivity, RECENT) || runCatching { NowCache.refresh(this@MainActivity) }.getOrNull() != null
             if (fresh) {
                 runCatching { HabitCache.refresh(this@MainActivity, HabitCache.LIST) }
                 runCatching { HabitCache.refresh(this@MainActivity, HabitCache.WEEK) }
@@ -250,8 +257,8 @@ class MainActivity : ComponentActivity() {
         } }
         reload()
         if (place == Place.ACTIVITY) activity.show()
-        // Settings' values stay fresh, and a change made offline goes once the server can be reached.
-        if (place == Place.SETTINGS || settings.waiting.isNotEmpty()) settings.show()
+        // Settings' values stay fresh, and a change made offline (here or in setup) goes once the server can be reached.
+        if (place == Place.SETTINGS) settings.show() else settings.flush()
         if (place == Place.SETTINGS) setupData.reload()
     }
 
@@ -345,19 +352,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Off the screen at once; the cancel is sent until the server has it ([Door.cancelHere]). */
     private fun cancelDoor(id: Long) {
-        doorBusy = true
         doorNotice = null
-        lifecycleScope.launch {
-            val outcome = withContext(Dispatchers.IO) { Door.cancel(this@MainActivity, id) }
-            doorNotice = when (outcome) {
-                is Door.Outcome.Done -> null
-                is Door.Outcome.Refused -> outcome.message
-                Door.Outcome.Unreachable -> "The server can't be reached, so the door can't be cancelled now."
-            }
-            doorBusy = false
-            reload()
-        }
+        Door.cancelHere(this, id)
+        reload()
     }
 
     private fun select(next: Place) {
@@ -402,7 +401,7 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         val zone = ZoneId.systemDefault()
         var now by remember { mutableStateOf(Instant.now()) }
-        val today = remember(saved, now) { HomeState.today(saved, now, zone) }
+        val today = remember(saved, now, doorPending) { HomeState.today(saved, now, zone, doorPending) }
         val earnState = remember(saved, earnActions, now) { EarnLocal.apply(Earn.parse(saved.nowJson), earnActions, now)?.takeIf { it.enabled } }
         val running = earnState?.session != null
         // Seconds while a door waits or a session runs, so the countdown moves; else every half minute.
@@ -449,6 +448,8 @@ class MainActivity : ComponentActivity() {
                         return@Box
                     }
                     Places(today, earnState, now, zone)
+                    // A settings change the server refused after it was saved here, said once.
+                    if (place != Place.SETTINGS) cyou.rime.telemetry.collector.ui.Notice(settings.refusal)
                 }
             }
         }
@@ -471,7 +472,6 @@ class MainActivity : ComponentActivity() {
                 notice = notice,
                 doorNotice = doorNotice,
                 zone = zone,
-                doorBusy = doorBusy,
                 onTick = { id, done -> if (today.ticksOpen) tick(id, today.day, done) },
                 onCancelDoor = ::cancelDoor,
                 ruleLines = remember(today, now) { ruleLines(today.habits, HabitRuleWatch.latest(this@MainActivity), now, zone) },
