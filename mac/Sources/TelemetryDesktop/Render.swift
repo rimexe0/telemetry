@@ -3,7 +3,7 @@ import SwiftUI
 import TelemetryCore
 
 /// `--render <dir>`: draws the panel in every demo scenario, the plan, the
-/// wind-down card and a break frame to PNG files without starting the app,
+/// wind-down card, the welcome's pages and a break frame to PNG files without starting the app,
 /// for looking at layouts where no window may open. Glass and materials
 /// are drawn flat here.
 @MainActor
@@ -29,6 +29,12 @@ enum Render {
                     write(BreakView(model: model, primary: true).frame(width: 1440, height: 900), "break", scheme, directory)
                     write(StartBloom(title: "Japanese", subtitle: "25 min", warm: false).frame(width: 1440, height: 900), "start", scheme, directory)
                 }
+            }
+            // The welcome's pages, with Accessibility granted and the
+            // Shortcuts missing.
+            for page in 0..<WelcomeView.pages {
+                write(WelcomeView(watch: PermissionWatch(accessibility: true, shortcuts: false), demo: true, still: true, page: page),
+                      "welcome-\(page + 1)-\(suffix)", scheme, directory)
             }
         }
     }

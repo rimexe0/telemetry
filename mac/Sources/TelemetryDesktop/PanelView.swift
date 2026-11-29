@@ -226,26 +226,55 @@ struct PanelView: View {
         }
     }
 
+    /// One row when it fits; otherwise the day's links above the app's.
     private var footer: some View {
-        HStack(spacing: 12) {
-            if model.earn?.enabled == true, [.idle, .open].contains(model.moment.phase) {
-                let evening = Calendar.current.component(.hour, from: model.clock) >= 20
-                Button("Review the day") { model.windows.showReview() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: evening ? .semibold : .regular))
-                    .foregroundStyle(evening ? Color.primary : Palette.muted)
-                Button("Plan") { model.windows.showPlan(day: model.earn?.day ?? Rules.dayString(Date())) }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                dayLinks
+                Spacer()
+                welcomeLink
+                copyLink
             }
-            Spacer()
-            Button("Copy logs") { model.copyLogsNow() }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) { dayLinks }
+                HStack(spacing: 12) {
+                    welcomeLink
+                    Spacer()
+                    copyLink
+                }
+            }
+        }
+        .lineLimit(1)
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder
+    private var dayLinks: some View {
+        if model.earn?.enabled == true, [.idle, .open].contains(model.moment.phase) {
+            let evening = Calendar.current.component(.hour, from: model.clock) >= 20
+            Button("Review the day") { model.windows.showReview() }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: evening ? .semibold : .regular))
+                .foregroundStyle(evening ? Color.primary : Palette.muted)
+            Button("Plan") { model.windows.showPlan(day: model.earn?.day ?? Rules.dayString(Date())) }
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
         }
-        .padding(.top, 2)
+    }
+
+    private var welcomeLink: some View {
+        Button("What Telemetry does") { model.windows.showWelcome() }
+            .buttonStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.muted)
+    }
+
+    private var copyLink: some View {
+        Button("Copy logs") { model.copyLogsNow() }
+            .buttonStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.muted)
     }
 }
 
