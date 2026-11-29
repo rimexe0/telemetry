@@ -79,10 +79,10 @@ class BubbleActivity : ComponentActivity() {
                 if (state != null && session != null) {
                     SessionScreen(state, session, state.question, now, sessionHandlers)
                 } else {
-                    Column(Modifier.fillMaxSize().background(panelColors().bg).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(12.dp)) {
                         if (state != null) EarnToday(state, now, handlers, eveningReview = false)
                         else Small("Earned distractions are off.")
-                        Row(Modifier.tapRow("Open Telemetry") { openApp(null) }) { PText("Open Telemetry ›", size = 15.sp) }
+                        cyou.rime.telemetry.collector.ui.BigButton("Open Telemetry", filled = false) { openApp(null) }
                     }
                 }
                 Box(Modifier)

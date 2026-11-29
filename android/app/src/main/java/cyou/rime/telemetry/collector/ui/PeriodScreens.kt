@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -274,7 +275,7 @@ private fun PeriodPlacesView(data: ActivityData, period: Period, today: LocalDat
     DisposableEffect(Unit) { onDispose { onMap(null) } }
     Loaded(data.periods.places(period, today), now, zone, NEVER_SAVED, placeholder = {
         onMap(null)
-        Box(Modifier.fillMaxWidth().height(360.dp).border(1.dp, colors.fg).padding(1.dp).background(colors.soft))
+        MapFrame { Box(Modifier.fillMaxSize().background(colors.soft)) }
         Gap(10.dp)
         PlaceholderLines(3)
     }) { view ->
@@ -294,9 +295,9 @@ private fun PeriodPlacesView(data: ActivityData, period: Period, today: LocalDat
         } else {
             val from = period.start.atStartOfDay(zone).toInstant()
             val to = minOf(period.end.plusDays(1).atStartOfDay(zone).toInstant(), now)
-            PlacesMap(PlacesDay(period.key, zone, from, to, positions, stays, rules),
-                Modifier.fillMaxWidth().height(360.dp).border(1.dp, colors.fg).padding(1.dp).clipToBounds().onGloballyPositioned { onMap(it.boundsInWindow()) },
-                period = true)
+            MapFrame(Modifier.onGloballyPositioned { onMap(it.boundsInWindow()) }) {
+                PlacesMap(PlacesDay(period.key, zone, from, to, positions, stays, rules), Modifier.fillMaxSize(), period = true)
+            }
         }
         Gap(10.dp)
         PeriodPlacesList(view)
@@ -309,9 +310,10 @@ private fun PeriodPlacesView(data: ActivityData, period: Period, today: LocalDat
 private fun PeriodPlacesList(view: PeriodPlaces) {
     val colors = panelColors()
     @Composable
-    fun line(text: String, muted: Boolean = false) = PText(text, Modifier.fillMaxWidth().drawBehind {
-        drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-    }.padding(vertical = 5.dp), size = 13.5.sp, color = if (muted) colors.muted else colors.fg)
+    fun line(text: String, muted: Boolean = false) {
+        PText(text, Modifier.fillMaxWidth().padding(vertical = 5.dp), size = 13.5.sp, color = if (muted) colors.muted else colors.fg)
+        RowRule()
+    }
     line("Away from home ${perDayLine(view.away) { "${ActivityText.minutes(it)} a day" }}", muted = view.away == null)
     line("Moved ${perDayLine(view.distanceKm) { "%.1f km a day".format(Locale.UK, it) }}", muted = view.distanceKm == null)
     if (view.places.isNotEmpty()) {

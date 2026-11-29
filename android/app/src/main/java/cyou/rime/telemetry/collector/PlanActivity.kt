@@ -60,7 +60,7 @@ class PlanActivity : ComponentActivity() {
         open(intent)
         setContent {
             TelemetryTheme {
-                Box(Modifier.fillMaxSize().background(panelColors().bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)) {
                     val shown = plan ?: return@Box
                     PlanScreen(
                         title = if (evening) "Review" else "Plan",

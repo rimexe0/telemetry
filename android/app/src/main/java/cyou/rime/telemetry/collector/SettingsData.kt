@@ -22,6 +22,8 @@ enum class SettingsPage(val title: String) {
     LOCK("Settings lock"),
     DEVICES("Devices"),
     SOURCES("Data sources"),
+    EARNING("Earning"),
+    HABIT_LINKS("Habit groups and links"),
 }
 
 /** A setup code for a new device, from POST /v1/pairing/invites. */
@@ -54,6 +56,9 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     /** What the server said to the last change of each kind, or to the PIN. */
     val notices = mutableStateMapOf<String, String>()
     var busy by mutableStateOf(false)
+        private set
+    /** True while waiting changes are being sent. */
+    var sendingNow by mutableStateOf(false)
         private set
     var setupCode by mutableStateOf<SetupCode?>(null)
         private set
@@ -91,6 +96,9 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
 
     fun saveBedtime(bedtime: Bedtime) = change(SettingsChange.BEDTIME, JSONObject().put("bedtime", bedtime.toJson()), "Bedtime")
 
+    /** The earn settings (the config's `earn`), sent as the budget is: into the config as it is now. */
+    fun saveEarn(earn: JSONObject) = change(SettingsChange.EARN, earn, "Earning")
+
     private fun change(kind: String, payload: JSONObject, label: String) {
         notices.remove(kind)
         scope.launch {
@@ -107,6 +115,7 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     fun flush() {
         if (flushing) return
         flushing = true
+        sendingNow = true
         scope.launch {
             val results = withContext(Dispatchers.IO) { runCatching { queue.flush(::send) }.getOrDefault(emptyList()) }
             for ((change, outcome) in results) {
@@ -118,6 +127,7 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
             }
             waiting = withContext(Dispatchers.IO) { queue.entries() }
             flushing = false
+            sendingNow = false
             if (results.any { it.second !is SendOutcome.Unreachable }) show(force = true)
         }
     }
@@ -143,6 +153,21 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
                     AnswerStore.of(context).put("policy", answer!!.text)
                     val saved = SettingsRules.policy(answer.text)
                     val from = saved?.budgetNextFrom?.takeIf { saved.budgetNext != null && !SettingsRules.started(it, Instant.now(), saved.zone) }
+                    SendOutcome.Sent(if (from != null) "Saved. It starts at ${SettingsRules.waitStart(from, zone)}." else "Saved.")
+                }
+            }
+        }
+        SettingsChange.EARN -> {
+            val current = OwnerApi.get(context, "/v1/policy/config")
+            outcomeOf(current) ?: run {
+                val config = runCatching { JSONObject(current!!.text).optJSONObject("policy")?.optJSONObject("config") }.getOrNull() ?: JSONObject()
+                config.put("earn", change.payload)
+                val body = JSONObject().put("config", config).put("note", "Earned distractions set in the phone app").toString()
+                val answer = OwnerApi.send(context, "PUT", "/v1/policy/config", body)
+                outcomeOf(answer) ?: run {
+                    AnswerStore.of(context).put("policy", answer!!.text)
+                    val saved = SettingsRules.policy(answer.text)
+                    val from = saved?.earnNextFrom?.takeIf { saved.earnNext != null && !SettingsRules.started(it, Instant.now(), saved.zone) }
                     SendOutcome.Sent(if (from != null) "Saved. It starts at ${SettingsRules.waitStart(from, zone)}." else "Saved.")
                 }
             }

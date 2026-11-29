@@ -70,6 +70,10 @@ data class PolicyView(
     val groups: List<DistractionGroup>,
     val closedByDefault: Boolean,
     val zone: ZoneId,
+    /** Earned distractions (the config's `earn`), and a looser one waiting for its day. */
+    val earn: JSONObject? = null,
+    val earnNext: JSONObject? = null,
+    val earnNextFrom: String? = null,
 ) {
     /** The budget in force at [now]: the waiting one once its time has come. */
     fun budgetInForce(now: Instant): BudgetNumbers? {
@@ -138,6 +142,9 @@ object SettingsRules {
             },
             closedByDefault = config.optBoolean("closed_by_default"),
             zone = runCatching { ZoneId.of(config.optString("timezone")) }.getOrDefault(ZoneId.of("Europe/Istanbul")),
+            earn = config.optJSONObject("earn"),
+            earnNext = config.optJSONObject("earn_next"),
+            earnNextFrom = config.optString("earn_next_from").ifBlank { null },
         )
     }.getOrNull()
 
@@ -325,6 +332,7 @@ data class SettingsChange(val id: Long, val kind: String, val payload: JSONObjec
     companion object {
         const val BUDGET = "budget"
         const val BEDTIME = "bedtime"
+        const val EARN = "earn"
     }
 }
 

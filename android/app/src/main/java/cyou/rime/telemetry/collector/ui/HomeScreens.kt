@@ -1,129 +1,151 @@
 package cyou.rime.telemetry.collector.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import cyou.rime.telemetry.collector.BudgetText
-import cyou.rime.telemetry.collector.CellState
-import cyou.rime.telemetry.collector.HabitCells
-import cyou.rime.telemetry.collector.HabitsState
-import cyou.rime.telemetry.collector.HabitRows
-import cyou.rime.telemetry.collector.TickQueue
-import cyou.rime.telemetry.collector.TodayState
-import cyou.rime.telemetry.collector.TodayText
-import cyou.rime.telemetry.collector.WeekCell
-import kotlinx.coroutines.flow.first
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cyou.rime.telemetry.collector.BudgetText
+import cyou.rime.telemetry.collector.CellState
 import cyou.rime.telemetry.collector.EditQueue
-import kotlinx.coroutines.delay
+import cyou.rime.telemetry.collector.HabitCells
+import cyou.rime.telemetry.collector.HabitRows
+import cyou.rime.telemetry.collector.HabitsState
+import cyou.rime.telemetry.collector.TickQueue
+import cyou.rime.telemetry.collector.TodayState
+import cyou.rime.telemetry.collector.TodayText
+import cyou.rime.telemetry.collector.WeekCell
+import kotlinx.coroutines.flow.first
 
 /** The app's four places, as the panel's bottom bar names them. */
-enum class Place(val label: String) { TODAY("Today"), HABITS("Habits"), ACTIVITY("Activity"), SETTINGS("Settings") }
+enum class Place(val label: String, val icon: ImageVector) {
+    TODAY("Today", Icons.Filled.Home),
+    HABITS("Habits", Icons.Filled.CheckCircle),
+    ACTIVITY("Activity", Icons.Filled.DateRange),
+    SETTINGS("Settings", Icons.Filled.Settings),
+}
 
-/** The bar along the bottom: the place in use filled (web/src/lib/PlaceNav.svelte). */
+/**
+ * The bar along the bottom. With the panel's look: the panel's segments
+ * under a 2dp rule, the place in use filled (web/src/lib/PlaceNav.svelte).
+ * With Material You: the navigation bar.
+ */
 @Composable
 fun PlaceBar(current: Place, onSelect: (Place) -> Unit) {
-    val colors = panelColors()
-    Row(
-        Modifier.fillMaxWidth().background(colors.bg).drawBehind {
-            drawRect(colors.fg, Offset.Zero, Size(size.width, 2.dp.toPx()))
-        }.padding(top = 2.dp),
-    ) {
-        for (place in Place.entries) {
-            val active = place == current
-            Box(
-                Modifier.weight(1f).height(52.dp).background(if (active) colors.fg else colors.bg)
-                    .semantics { selected = active }
-                    .clickable(role = Role.Tab) { onSelect(place) },
-                contentAlignment = Alignment.Center,
-            ) {
-                PText(place.label, color = if (active) colors.bg else colors.fg, size = 13.5.sp, weight = if (active) FontWeight.Bold else null)
+    if (!isPanel()) {
+        NavigationBar {
+            for (place in Place.entries) {
+                NavigationBarItem(selected = place == current, onClick = { onSelect(place) }, icon = { Icon(place.icon, contentDescription = null) }, label = { Text(place.label) })
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.navigationBars)) {
+        HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.onSurface)
+        val colors = segmentColors()
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            Place.entries.forEachIndexed { index, place ->
+                SegmentedButton(
+                    selected = place == current,
+                    onClick = { onSelect(place) },
+                    shape = segmentShape(index, Place.entries.size),
+                    colors = colors.copy(activeBorderColor = Color.Transparent, inactiveBorderColor = Color.Transparent, inactiveContainerColor = MaterialTheme.colorScheme.background),
+                    icon = {},
+                    modifier = Modifier.height(52.dp),
+                    label = { Text(place.label, style = MaterialTheme.typography.labelLarge, fontWeight = if (place == current) FontWeight.Bold else FontWeight.Normal) },
+                )
             }
         }
     }
 }
 
-/** A page of the app: scrolls, with the panel's side gutter. */
+/** A short notice: in the screen's snackbar, or as a line where there is none. */
 @Composable
-private fun Page(content: @Composable () -> Unit) {
-    val colors = panelColors()
-    Column(Modifier.fillMaxSize().background(colors.bg).verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 24.dp)) {
-        content()
-    }
-}
-
-/** An underlined word that acts, as the panel's link buttons. */
-@Composable
-private fun LinkWord(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = panelColors()
-    Text(
-        text,
-        Modifier.heightIn(min = 44.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
-        style = TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = colors.fg, textDecoration = TextDecoration.Underline),
-    )
+fun Notice(text: String?, modifier: Modifier = Modifier) {
+    text ?: return
+    val notices = LocalNotices.current
+    if (notices == null) Small(text, modifier) else LaunchedEffect(text) { notices.showSnackbar(text) }
 }
 
 @Composable
@@ -149,18 +171,14 @@ fun TodayScreen(
     earnNotice: String? = null,
     eveningReview: Boolean = false,
     now: java.time.Instant = java.time.Instant.now(),
-) = Page {
+) = AppPage("Today", note = dateLabel) {
     val colors = panelColors()
-    PageHead("Today", dateLabel)
     if (stale != null) {
         Small(stale)
         Gap(10.dp)
     }
     if (earn != null && earnHandlers != null) {
-        if (earnNotice != null) {
-            Small(earnNotice)
-            Gap(8.dp)
-        }
+        Notice(earnNotice, Modifier.padding(bottom = 8.dp))
         EarnToday(earn, now, earnHandlers, eveningReview, waiting)
     }
 
@@ -170,7 +188,7 @@ fun TodayScreen(
         when {
             habits == null && waiting -> repeat(3) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(20.dp).border(1.dp, colors.line))
+                    SquareCheck(false, false)
                     PlaceholderBar(listOf(0.6f, 0.45f, 0.7f)[it])
                 }
             }
@@ -178,28 +196,25 @@ fun TodayScreen(
             habits.isEmpty() -> Small("No habits scheduled today.", Modifier.padding(top = 6.dp))
             else -> habits.forEachIndexed { index, habit ->
                 val last = index == habits.lastIndex
-                Column(
-                    Modifier.fillMaxWidth().drawBehind {
-                        if (!last) drawRect(colors.line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                    }.padding(top = 2.dp, bottom = if (last) 2.dp else 10.dp),
-                ) {
+                Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = if (last) 2.dp else 10.dp)) {
                     Row(
-                        Modifier.tapRow("${habit.name}, ${if (habit.done) "done" else "not done"}", enabled = state.ticksOpen) { onTick(habit.id, !habit.done) },
+                        Modifier.tapRow("${habit.name}, ${if (habit.done) "done" else "not done"}", enabled = state.ticksOpen, role = androidx.compose.ui.semantics.Role.Checkbox) { onTick(habit.id, !habit.done) },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SquareCheck(habit.done, state.ticksOpen)
                         PText(habit.name, Modifier.weight(1f), color = if (habit.done) colors.muted else colors.fg, size = 15.sp)
                         val worth = HabitCells.worth(habit.value)
                         if (worth.isNotEmpty() && state.budget?.enabled != false && earn == null) Small(worth)
                     }
-                    ruleLines[habit.id]?.let { Small(it, Modifier.padding(start = 32.dp, bottom = 4.dp)) }
-                    WeekStrip(state.strips[habit.id].orEmpty(), letters = last, modifier = Modifier.padding(start = 32.dp))
+                    ruleLines[habit.id]?.let { Small(it, Modifier.padding(start = 40.dp, bottom = 4.dp)) }
+                    WeekStrip(state.strips[habit.id].orEmpty(), letters = last, modifier = Modifier.padding(start = 40.dp))
                 }
+                if (!last) RowRule()
             }
         }
         if (!state.ticksOpen && !habits.isNullOrEmpty()) Small("Bedtime has started, so today's habits are closed.", Modifier.padding(top = 6.dp))
-        if (notice != null) Small(notice, Modifier.padding(top = 6.dp))
+        Notice(notice, Modifier.padding(top = 6.dp))
     }
 
     // The distraction time, kept small. There is no way to open early here:
@@ -216,22 +231,19 @@ fun TodayScreen(
             budget == null -> Small("Unknown: the budget was never saved on this phone.", Modifier.padding(top = 6.dp))
             !budget.enabled -> Small("The budget is off. Distractions follow the other rules.", Modifier.padding(top = 6.dp))
             else -> {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(BudgetText.minutes(budget.left), style = TextStyle(fontFamily = Mono, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.fg))
-                }
+                Text(BudgetText.minutes(budget.left), Modifier.padding(top = 6.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp))
                 Small("left of ${BudgetText.minutes(budget.budget)} · ${TodayText.budgetLine(budget, zone)}", Modifier.padding(bottom = 8.dp))
                 ThinBar(TodayText.leftShare(budget), "Distraction time left")
                 val door = state.door
                 val doorId = state.doorId
                 if (door != null) {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("DOOR ${door.first.uppercase()}", Modifier.border(1.dp, colors.line).padding(horizontal = 4.dp),
-                            style = TextStyle(fontFamily = Mono, fontSize = 10.5.sp, color = colors.fg))
+                        Tag("door ${door.first}")
                         PText(" ${door.second}", Modifier.weight(1f), size = 12.5.sp)
-                        if (door.first == "waiting" && doorId != null) LinkWord("Cancel", enabled = !doorBusy) { onCancelDoor(doorId) }
+                        if (door.first == "waiting" && doorId != null) TextButton(onClick = { onCancelDoor(doorId) }, enabled = !doorBusy, shape = buttonShape()) { Text("Cancel") }
                     }
                 }
-                if (doorNotice != null) Small(doorNotice, Modifier.padding(top = 4.dp))
+                Notice(doorNotice, Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -245,8 +257,8 @@ fun TodayScreen(
             else -> {
                 PText(now.line, Modifier.padding(vertical = 6.dp), size = 16.5.sp)
                 now.note?.let { note ->
-                    Row(Modifier.padding(vertical = 4.dp)) {
-                        Box(Modifier.width(3.dp).height(18.dp).background(colors.fg))
+                    Row(Modifier.padding(vertical = 4.dp).height(IntrinsicSize.Min)) {
+                        VerticalDivider(Modifier.fillMaxHeight(), thickness = 3.dp, color = MaterialTheme.colorScheme.onSurface)
                         Small(note, Modifier.padding(start = 8.dp), color = colors.fg)
                     }
                 }
@@ -279,7 +291,8 @@ fun WeekStrip(cells: List<WeekCell>, letters: Boolean, modifier: Modifier = Modi
             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (cell in cells) {
                     Text(cell.letter.toString(), Modifier.weight(1f), textAlign = TextAlign.Center,
-                        style = TextStyle(fontFamily = Mono, fontSize = 9.5.sp, color = if (cell.today) colors.fg else colors.muted, fontWeight = if (cell.today) FontWeight.Bold else null))
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified),
+                        color = if (cell.today) colors.fg else colors.muted, fontWeight = if (cell.today) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }
@@ -314,8 +327,7 @@ fun HabitsScreen(
     waiting: Boolean = false,
     /** Under a habit with a rule: "Karantina İskelesi · 420 m away". */
     ruleLines: Map<Long, String> = emptyMap(),
-) = Page {
-    PageHead("Habits")
+) = AppPage("Habits") {
     if (stale != null) {
         Small(stale)
         Gap(10.dp)
@@ -349,6 +361,7 @@ private fun HabitsCard(
     ruleLines: Map<Long, String>,
 ) {
     val colors = panelColors()
+    val notices = LocalNotices.current
     var naming by remember { mutableStateOf<Long?>(null) }
     var days by remember { mutableStateOf<Long?>(null) }
     var rules by remember { mutableStateOf<Long?>(null) }
@@ -356,11 +369,14 @@ private fun HabitsCard(
     var removed by remember { mutableStateOf<Long?>(null) }
     // A settled day picked on a habit's row in edit mode, to be set right.
     var fixing by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    // Removed: said once with Undo, in the snackbar when there is one, else under the rows for five seconds.
     LaunchedEffect(removed) {
-        if (removed != null) {
-            delay(5_000)
-            removed = null
-        }
+        val gone = removed ?: return@LaunchedEffect
+        if (notices != null) {
+            val result = notices.showSnackbar("Removed", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) editing.archive(gone, false)
+        } else kotlinx.coroutines.delay(5_000)
+        removed = null
     }
     val heatmap = state.heatmap
     val known = state.habits != null || heatmap != null
@@ -401,7 +417,7 @@ private fun HabitsCard(
                 }
             }
             waiting -> YearPlaceholder()
-            else -> Small("Unknown: the year was never saved on this phone.", Modifier.padding(top = 6.dp))
+            else -> Small("Unknown: the year was never saved on this phone.", Modifier.padding(top = 10.dp))
         }
         if (rows.isEmpty() && !adding && removed == null) Small("No habits yet. Once you add one, its days show here.", Modifier.padding(top = 10.dp))
         for (row in rows) {
@@ -417,28 +433,28 @@ private fun HabitsCard(
                                     if (removed != habit.id && name.isNotEmpty() && name != habit.name) editing.rename(habit.id, name)
                                 }
                             } else {
-                                Text(habit.name, Modifier.weight(1f).heightIn(min = 40.dp).clickable(role = Role.Button) { naming = habit.id; adding = false }
-                                    .padding(top = 10.dp, bottom = 4.dp),
-                                    style = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = colors.fg, textDecoration = TextDecoration.Underline))
+                                PText(habit.name, Modifier.weight(1f), size = 15.sp, weight = FontWeight.Bold)
+                                IconButton(onClick = { naming = habit.id; adding = false }) { Icon(Icons.Filled.Edit, contentDescription = "Rename ${habit.name}") }
                             }
-                            LinkWord("Remove") {
+                            TextButton(onClick = {
                                 removed = habit.id
                                 naming = null
                                 days = null
                                 rules = null
                                 editing.archive(habit.id, true)
-                            }
+                            }, shape = buttonShape()) { Text("Remove") }
                         }
-                        Small(weekdaysLabel(habit.weekdays), Modifier.fillMaxWidth().heightIn(min = 28.dp).clickable(role = Role.Button) { days = if (days == habit.id) null else habit.id }
-                            .padding(vertical = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(onClick = { days = if (days == habit.id) null else habit.id }, label = { Text(weekdaysLabel(habit.weekdays)) })
+                            // The rule: a place to go to, which ticks the habit by itself.
+                            AssistChip(onClick = { rules = if (rules == habit.id) null else habit.id },
+                                label = { Text("Rule: ${cyou.rime.telemetry.collector.RuleText.summary(habit.rule)}", maxLines = 1) })
+                        }
                         if (days == habit.id) DayToggles(habit.weekdays) { editing.weekdays(habit.id, it) }
-                        // The rule: a place to go to, which ticks the habit by itself.
-                        Small("Rule: ${cyou.rime.telemetry.collector.RuleText.summary(habit.rule)}", Modifier.fillMaxWidth().heightIn(min = 28.dp)
-                            .clickable(role = Role.Button) { rules = if (rules == habit.id) null else habit.id }.padding(vertical = 4.dp))
                         if (rules == habit.id) {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                LinkWord("Go to a place") { rules = null; editing.pickRule(habit.id) }
-                                if (habit.rule != null) LinkWord("No rule") { rules = null; editing.clearRule(habit.id) }
+                                TextButton(onClick = { rules = null; editing.pickRule(habit.id) }, shape = buttonShape()) { Text("Go to a place") }
+                                if (habit.rule != null) TextButton(onClick = { rules = null; editing.clearRule(habit.id) }, shape = buttonShape()) { Text("No rule") }
                             }
                         }
                         Gap(4.dp)
@@ -467,24 +483,24 @@ private fun HabitsCard(
                     if (picked != null) {
                         val done = cellOf(picked) == CellState.DONE
                         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Small("${HabitCells.dayLabel(picked)}: ${if (done) "done" else "missed"} · ")
-                            LinkWord(if (done) "Mark missed" else "Mark done") {
+                            Small("${HabitCells.dayLabel(picked)}: ${if (done) "done" else "missed"}")
+                            TextButton(onClick = {
                                 fixing = null
                                 editing.fixDay(row.id, picked, !done)
-                            }
+                            }, shape = buttonShape()) { Text(if (done) "Mark missed" else "Mark done") }
                         }
                     }
                 }
             }
         }
         val gone = removed
-        if (gone != null) {
+        if (gone != null && notices == null) {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Small("Removed · ")
-                Text("Undo", Modifier.heightIn(min = 36.dp).clickable(role = Role.Button) {
+                Small("Removed")
+                TextButton(onClick = {
                     removed = null
                     editing.archive(gone, false)
-                }.padding(vertical = 10.dp), style = TextStyle(fontFamily = Mono, fontSize = 12.5.sp, color = colors.muted, textDecoration = TextDecoration.Underline))
+                }, shape = buttonShape()) { Text("Undo") }
             }
         }
         if (editMode) {
@@ -493,61 +509,52 @@ private fun HabitsCard(
                     adding = false
                     if (text.isNotBlank()) editing.add(text.trim())
                 }
-            } else {
-                PText("+ Add a habit", Modifier.tapRow("Add a habit") { adding = true; naming = null }.padding(top = 12.dp), size = 15.sp)
-            }
+            } else AddButton("Add a habit") { adding = true; naming = null }
         }
-        if (notice != null) Small(notice, Modifier.padding(top = 6.dp))
+        Notice(notice, Modifier.padding(top = 6.dp))
+    }
+}
+
+/** "+ Add …" under a list. */
+@Composable
+fun AddButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier.padding(top = 6.dp), shape = buttonShape()) {
+        Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(18.dp))
+        Text(text, Modifier.padding(start = 6.dp))
     }
 }
 
 /** A row's name and note: runs for a habit, what the shades mean for All habits. */
 @Composable
 private fun RowHead(name: String, note: String, archived: Boolean) {
-    val colors = panelColors()
     // The whole name on its line, the runs under it (owner 2026-11-27: names were cut short).
     Column(Modifier.fillMaxWidth().padding(bottom = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PText(name, Modifier.weight(1f, fill = false), size = 13.5.sp, weight = FontWeight.Bold)
-            if (archived) Text("ARCHIVED", Modifier.border(1.dp, colors.line).padding(horizontal = 4.dp), style = TextStyle(fontFamily = Mono, fontSize = 10.sp, color = colors.fg))
+            if (archived) Tag("archived")
         }
-        Small(note, color = colors.muted)
+        Small(note)
     }
 }
 
 /** Grey shapes where the year's rows go, while nothing is saved yet. */
 @Composable
 private fun YearPlaceholder() {
-    val colors = panelColors()
     repeat(2) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             PlaceholderBar(0.45f)
             Gap(6.dp)
-            Box(Modifier.fillMaxWidth().height((CELL + CELL_GAP) * 7).background(colors.soft))
+            Box(Modifier.fillMaxWidth().height((CELL + CELL_GAP) * 7).background(panelColors().soft))
         }
     }
 }
 
-/** Seven square toggles; every day shows all seven on. The last day on stays on. */
+/** The seven days as segments; every day shows all seven on. The last day on stays on. */
 @Composable
 private fun DayToggles(current: Set<Int>, onChange: (List<Int>) -> Unit) {
-    val colors = panelColors()
     val on = if (current.isEmpty()) setOf(0, 1, 2, 3, 4, 5, 6) else current
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((day, name) in weekdayNames) {
-            val active = day in on
-            Box(
-                Modifier.weight(1f).height(36.dp).background(if (active) colors.fg else colors.panel).border(1.dp, colors.fg)
-                    .semantics { selected = active }
-                    .clickable(role = Role.Checkbox) {
-                        val next = if (active) on - day else on + day
-                        if (next.isNotEmpty()) onChange(EditQueue.normalize(next))
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(name, style = TextStyle(fontFamily = Mono, fontSize = 11.sp, color = if (active) colors.bg else colors.fg, fontWeight = if (active) FontWeight.Bold else null))
-            }
-        }
+    MultiSegments(weekdayNames.map { it.first }, on, { day -> weekdayNames.first { it.first == day }.second }, modifier = Modifier.padding(vertical = 6.dp)) {
+        onChange(EditQueue.normalize(it))
     }
 }
 
@@ -576,8 +583,10 @@ private fun ReasonsCard(reasons: List<String>, onSave: (List<String>) -> Unit, w
                     val line = text.trim()
                     if (line != reason) onSave(if (line.isEmpty()) reasons.filterIndexed { i, _ -> i != index } else reasons.mapIndexed { i, old -> if (i == index) line else old })
                 }
-                editMode -> Text(reason, Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button) { editing = index; adding = false }.padding(top = 8.dp, bottom = 4.dp),
-                    style = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = panelColors().fg, textDecoration = TextDecoration.Underline, lineHeight = 15.sp * 1.35f))
+                editMode -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    PText(reason, Modifier.weight(1f).padding(top = 8.dp, bottom = 4.dp), size = 15.sp)
+                    IconButton(onClick = { editing = index; adding = false }) { Icon(Icons.Filled.Edit, contentDescription = "Change this reason") }
+                }
                 else -> PText(reason, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), size = 15.sp)
             }
         }
@@ -587,9 +596,7 @@ private fun ReasonsCard(reasons: List<String>, onSave: (List<String>) -> Unit, w
                     adding = false
                     if (text.isNotBlank()) onSave(reasons + text.trim())
                 }
-            } else {
-                PText("+ Add a reason", Modifier.tapRow("Add a reason") { adding = true; editing = null }.padding(top = 12.dp), size = 15.sp)
-            }
+            } else AddButton("Add a reason") { adding = true; editing = null }
         }
     }
 }
@@ -599,8 +606,7 @@ private fun ReasonsCard(reasons: List<String>, onSave: (List<String>) -> Unit, w
  * place, another row) saves; Escape or back cancels.
  */
 @Composable
-private fun EditField(initial: String, label: String, maxLength: Int, modifier: Modifier = Modifier, onCancel: () -> Unit, onDone: (String) -> Unit) {
-    val colors = panelColors()
+fun EditField(initial: String, label: String, maxLength: Int, modifier: Modifier = Modifier, onCancel: () -> Unit, onDone: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val focus = remember { FocusRequester() }
     val closed = remember { booleanArrayOf(false) }
@@ -616,28 +622,27 @@ private fun EditField(initial: String, label: String, maxLength: Int, modifier: 
     BackHandler { finish(false) }
     LaunchedEffect(Unit) { focus.requestFocus() }
     DisposableEffect(Unit) { onDispose { finish(true) } }
-    BasicTextField(
-        value = value,
-        onValueChange = { if (it.text.length <= maxLength) value = it },
-        modifier = modifier.focusRequester(focus)
-            .onFocusChanged { if (it.isFocused) focused = true else if (focused) finish(true) }
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.Escape -> { finish(false); true }
-                    Key.Enter, Key.NumPadEnter -> { finish(true); true }
-                    else -> false
-                }
+    val fieldModifier = modifier.focusRequester(focus)
+        .onFocusChanged { if (it.isFocused) focused = true else if (focused) finish(true) }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (event.key) {
+                Key.Escape -> { finish(false); true }
+                Key.Enter, Key.NumPadEnter -> { finish(true); true }
+                else -> false
             }
-            .semantics { contentDescription = label }
-            .drawBehind { drawRect(colors.fg, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .padding(top = 10.dp, bottom = 6.dp),
-        singleLine = true,
-        textStyle = TextStyle(fontFamily = Mono, fontSize = 15.sp, color = colors.fg),
-        cursorBrush = SolidColor(colors.fg),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { finish(true) }),
-    )
+        }
+        .semantics { contentDescription = label }
+    val options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)
+    val actions = KeyboardActions(onDone = { finish(true) })
+    val onChange = { next: TextFieldValue -> if (next.text.length <= maxLength) value = next }
+    if (isPanel()) {
+        val scheme = MaterialTheme.colorScheme
+        TextField(value, onChange, fieldModifier, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            keyboardOptions = options, keyboardActions = actions,
+            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = scheme.onSurface, unfocusedIndicatorColor = scheme.onSurface, cursorColor = scheme.onSurface))
+    } else OutlinedTextField(value, onChange, fieldModifier, singleLine = true, keyboardOptions = options, keyboardActions = actions)
 }
 
 private val CELL = 11.dp
@@ -670,7 +675,7 @@ private fun Grid(weeks: List<List<String?>>, scroll: ScrollState, onTap: ((Strin
         Column(Modifier.width(LABELS)) {
             for (label in weekdayLabels) {
                 Box(Modifier.size(LABELS - 2.dp, CELL + CELL_GAP), contentAlignment = Alignment.CenterStart) {
-                    Text(label, style = TextStyle(fontFamily = Mono, fontSize = 9.sp, color = colors.muted, lineHeight = 9.sp))
+                    Text(label, style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 9.sp), color = colors.muted)
                 }
             }
         }
