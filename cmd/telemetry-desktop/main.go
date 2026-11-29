@@ -238,6 +238,23 @@ func buildModules(names, listen, t3Dir, t3Token, t3MCPToken, extensionDir, notic
 		api.ExtensionVersion = func() string { return keptExtensionVersion(extensionDir) }
 		api.ExtensionPackage = func() string { return extensionDir + ".crx" }
 		api.FirefoxPackage = func() string { return extensionDir + ".xpi" }
+		// The menu bar app in the same bundle reads and acts through these.
+		api.Now, api.Earn = blocker.Now, blocker.EarnCall
+		api.Backdate = func() any {
+			if hint := blocker.Backdate(time.Now()); hint != nil {
+				return hint
+			}
+			return nil
+		}
+	}
+	if api != nil {
+		api.Prompt = func() any {
+			if pending := desktop.PendingPrompt(); pending != nil {
+				return pending
+			}
+			return nil
+		}
+		api.AnswerPrompt = desktop.AnswerPrompt
 	}
 	// The tracker reads the answers the blocker already fetches.
 	if tracker != nil && blocker != nil {
