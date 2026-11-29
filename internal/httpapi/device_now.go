@@ -482,14 +482,14 @@ func (s *Server) deviceEvidence(writer http.ResponseWriter, request *http.Reques
 	}
 }
 
-// trackingFor is how long the tracking reading is reused. A change made
-// through the API or MCP (the change feed) drops it at once.
-const trackingFor = 30 * time.Second
+// trackingFor is how long the tracking reading is reused. It only names
+// what is on screen, so it is not dropped by the change feed, which fires
+// on every position the phone uploads.
+const trackingFor = 60 * time.Second
 
 type trackingCache struct {
 	mu       sync.Mutex
 	at       time.Time
-	changed  <-chan struct{}
 	tracking activity.Tracking
 	tasks    []activity.TaskRef
 }
@@ -498,20 +498,8 @@ func (s *Server) trackingNow(ctx context.Context, now time.Time) (activity.Track
 	cache := &s.tracking
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	fresh := !cache.at.IsZero() && now.Sub(cache.at) < trackingFor && !now.Before(cache.at)
-	if fresh && cache.changed != nil {
-		select {
-		case <-cache.changed:
-			fresh = false
-		default:
-		}
-	}
-	if fresh {
+	if !cache.at.IsZero() && now.Sub(cache.at) < trackingFor && cache.at.Sub(now) < 5*time.Second {
 		return cache.tracking, cache.tasks, nil
-	}
-	var changed <-chan struct{}
-	if s.config.Changes != nil {
-		changed = s.config.Changes.Next()
 	}
 	recent, _, err := store.LoadTrackingInput(ctx, s.repository, alignmentPlanDate(now), now.Add(-trackingWindow), now)
 	if err != nil {
@@ -521,6 +509,14 @@ func (s *Server) trackingNow(ctx context.Context, now time.Time) (activity.Track
 	for _, item := range recent.Tasks {
 		tasks = append(tasks, activity.TaskRef{ID: item.ID, Title: item.Title})
 	}
-	cache.at, cache.changed, cache.tracking, cache.tasks = now, changed, activity.Track(recent), tasks
+	cache.at, cache.tracking, cache.tasks = now, activity.Track(recent), tasks
 	return cache.tracking, cache.tasks, nil
+}
+
+// Warm builds a device answer in the background so the slow parts (the
+// budget's records, the on-screen reading) are already cached when a device
+// asks; no device request pays for them.
+func (s *Server) Warm(ctx context.Context) error {
+	_, err := s.deviceNowBody(ctx, true)
+	return err
 }

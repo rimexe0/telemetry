@@ -60,7 +60,9 @@ func (s *Server) budgetNow(ctx context.Context, config policy.Config, version in
 	s.budget.mu.Lock()
 	defer s.budget.mu.Unlock()
 	cache := &s.budget
-	if cache.loadedAt.IsZero() || now.Sub(cache.loadedAt) > budgetCacheFor || now.Before(cache.loadedAt) || cache.version != version || cache.first != first {
+	// A caller's "now" can be a moment older than the last load (two reads in
+	// one request); only a clock that went back noticeably reloads.
+	if cache.loadedAt.IsZero() || now.Sub(cache.loadedAt) > budgetCacheFor || cache.loadedAt.Sub(now) > 5*time.Second || cache.version != version || cache.first != first {
 		inputs, err := store.LoadBudgetInputs(ctx, s.repository, budgets, config, first, now)
 		if err != nil {
 			return budget.Result{}, err
