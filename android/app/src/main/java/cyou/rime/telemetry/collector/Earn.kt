@@ -69,6 +69,8 @@ data class EarnSession(
     val windDownAt: Instant? = null,
     /** The task's title, as the server names it. */
     val task: String = "",
+    /** What each stretch of the pomodoro was mostly spent on, for the break's painting ([BreakPainting]). */
+    val drops: List<String> = emptyList(),
 ) {
     val working: Boolean get() = phase == "work" || phase == "wind_down"
     val windDown: Boolean get() = phase == "wind_down"
@@ -212,6 +214,7 @@ object Earn {
         grayscale = item.optBoolean("grayscale"),
         windDownAt = instant(item, "wind_down"),
         task = item.optString("task"),
+        drops = item.optJSONArray("drops")?.let { array -> (0 until array.length()).map { array.optString(it).trim() } }.orEmpty(),
     )
 
     fun question(item: JSONObject): EarnQuestion = EarnQuestion(

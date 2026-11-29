@@ -153,8 +153,9 @@ fun SessionScreen(earn: EarnState, session: EarnSession, question: EarnQuestion?
 
     Box(Modifier.fillMaxSize().background(Ink)) {
         if (session.resting) {
-            // The break's sky, as the break screen shows it over everything.
-            BreakSky(session.workEnd, session.breakEnd, Modifier.fillMaxSize())
+            // The break's painting, as the break screen shows it over everything.
+            val painting = remember(session.id, session.workEnd, session.drops) { cyou.rime.telemetry.collector.BreakPainting.of(session) }
+            BreakDrops(session.workEnd, session.breakEnd, painting, Modifier.fillMaxSize())
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 val start = session.startedAt ?: now

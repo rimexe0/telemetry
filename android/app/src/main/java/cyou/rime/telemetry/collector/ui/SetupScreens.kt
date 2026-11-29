@@ -2,18 +2,11 @@ package cyou.rime.telemetry.collector.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,10 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,12 +61,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -94,37 +80,40 @@ import cyou.rime.telemetry.collector.SetupPermissions
 import cyou.rime.telemetry.collector.SetupScreen
 import cyou.rime.telemetry.collector.SetupSummary
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 // The welcome and the setup (owner 2026-11-29, build/design/setup-mockups.html).
 // Nothing is made or switched on here without a tap: goals, tasks and
 // habits start as they are, and every suggestion starts off.
 
-/** The welcome's three pages, swiped or stepped through with Next. */
+/**
+ * The welcome's three pages, swiped or stepped through with Next. The first
+ * is the break's dark page with one drop spreading behind the words; it
+ * gives way to the look's own background as the second page comes in.
+ */
 @Composable
 fun WelcomePager(lastLabel: String, onDone: () -> Unit, onClose: (() -> Unit)?) {
     val pager = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(enabled = pager.currentPage > 0) { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Small("${pager.currentPage + 1} of 3", Modifier.weight(1f))
-            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
-        }
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-                when (page) {
-                    0 -> WelcomeWhy()
-                    1 -> WelcomeWhat()
-                    else -> WelcomeDay()
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        WelcomeDrop(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction)).coerceIn(0f, 1f) })
+        DarkLook(pager.currentPage == 0) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Small("${pager.currentPage + 1} of 3", Modifier.weight(1f))
+                    if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") }
+                }
+                HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                    if (page == 0) WelcomeWhy()
+                    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        if (page == 1) WelcomeWhat() else WelcomeDay()
+                    }
+                }
+                Dots(pager.currentPage, 3)
+                BigButton(if (pager.currentPage == 2) lastLabel else "Next", Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    if (pager.currentPage == 2) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                 }
             }
-        }
-        Dots(pager.currentPage, 3)
-        BigButton(if (pager.currentPage == 2) lastLabel else "Next", Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            if (pager.currentPage == 2) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
         }
     }
 }
@@ -149,60 +138,24 @@ private fun WelcomeTitle(text: String) {
     if (isPanel()) HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 12.dp), thickness = 2.dp, color = MaterialTheme.colorScheme.onSurface) else Gap(16.dp)
 }
 
-/** Page 1: what it is for, under a ring of light that draws itself slowly. */
+/** Page 1: what it is for, in two lines, over the dark page. */
 @Composable
 private fun WelcomeWhy() {
-    SlowRing(Modifier.fillMaxWidth().height(240.dp))
-    Gap(12.dp)
-    Text("Start the work\nyou meant to do.", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-    Gap(12.dp)
-    PText("Telemetry helps you start your tasks, stay with them, and come back when you drift. Distractions are earned by the work, never free by default.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant, size = 15.sp)
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+        Text("Do the thing you planned.", style = MaterialTheme.typography.headlineMedium, color = WelcomeInk)
+        Gap(14.dp)
+        PText("Tasks in pomodoros. Distractions open when you've earned them. Breaks are real rest.", color = WelcomeInk.copy(alpha = 0.72f), size = 16.sp)
+    }
 }
 
-/**
- * A ring that draws itself over about seven seconds, breathes, and turns
- * very slowly, over a soft green light rising from below, with a few motes.
- */
+private val WelcomeInk = Color(0xFFEFEAE2)
+
+/** The welcome's dark page: one ember drop lands a moment after it shows and spreads slowly behind the words. */
 @Composable
-fun SlowRing(modifier: Modifier = Modifier) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val glow = panelColors().done
-    val accent = if (isPanel()) ink else MaterialTheme.colorScheme.primary
-    val transition = rememberInfiniteTransition(label = "welcome")
-    // Draws once, slowly, then holds: the first value comes from a one-off animation.
-    val draw = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) { draw.animateTo(1f, tween(7000, easing = FastOutSlowInEasing)) }
-    val turn by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "turn")
-    val breathe by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(9_000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
-    val drift by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "drift")
-    Canvas(modifier.semantics { contentDescription = "A ring of light drawing itself slowly" }) {
-        val center = Offset(size.width / 2, size.height * 0.5f)
-        val radius = minOf(size.width, size.height) * 0.3f * (1f + 0.025f * breathe)
-        // The light from below.
-        drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.32f + 0.1f * breathe), Color.Transparent), Offset(size.width / 2, size.height * 1.15f), size.width * 0.75f))
-        drawCircle(ink.copy(alpha = 0.08f), radius, center, style = Stroke(1.5.dp.toPx()))
-        val sweep = 300f * draw.value
-        val topLeft = Offset(center.x - radius, center.y - radius)
-        for ((width, alpha) in listOf(18f to 0.06f, 10f to 0.12f)) {
-            drawArc(accent.copy(alpha = alpha), -90f + turn, sweep, false, topLeft, Size(radius * 2, radius * 2), style = Stroke(width.dp.toPx(), cap = StrokeCap.Round))
-        }
-        drawArc(accent, -90f + turn, sweep, false, topLeft, Size(radius * 2, radius * 2), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
-        // The head of the line.
-        val head = Math.toRadians((-90f + turn + sweep).toDouble())
-        val at = Offset(center.x + radius * cos(head).toFloat(), center.y + radius * sin(head).toFloat())
-        if (sweep > 1f) drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.5f), Color.Transparent), at, 16.dp.toPx()), 16.dp.toPx(), at)
-        // Motes rising slowly through the light.
-        for (index in 0 until 14) {
-            val seed = index * 0.618f
-            val phase = (drift + seed) % 1f
-            val x = size.width * ((seed * 7.3f) % 1f)
-            val y = size.height * (1.05f - phase * 1.1f)
-            val wobble = 6.dp.toPx() * sin((phase * 2 * PI + index).toFloat())
-            val alpha = (sin((phase * PI).toFloat()) * 0.5f * draw.value).coerceIn(0f, 1f)
-            drawCircle(glow.copy(alpha = alpha), (1.2f + (index % 3)).dp.toPx(), Offset(x + wobble, y))
-        }
-    }
+private fun WelcomeDrop(modifier: Modifier = Modifier) {
+    val drop = remember { listOf(cyou.rime.telemetry.collector.BreakDrop(0.5f, 0.44f, 0.62f, 0.6f, 26f, cyou.rime.telemetry.collector.BreakPainting.color("task"), 1.3f, 4.1f, 2.2f)) }
+    val shown = remember { java.time.Instant.now() }
+    DropsPage(shown, drop, modifier)
 }
 
 /** Page 2: the features, one line each. */
@@ -216,37 +169,27 @@ private fun WelcomeWhat() {
         "Habits" to "Yours, ticked by you or by where you go.",
         "Evening review" to "What happened today, and tomorrow's plan.",
     )) {
-        ListItem(
-            headlineContent = { PText(title, size = 15.sp, weight = FontWeight.Bold) },
-            supportingContent = { Small(line) },
-            leadingContent = { Icon(Icons.Filled.Check, contentDescription = null, tint = panelColors().done) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        )
+        Column(Modifier.padding(bottom = 14.dp)) {
+            PText(title, size = 15.sp, weight = FontWeight.Bold)
+            Small(line)
+        }
     }
 }
 
-/** Page 3: how a day goes, as a line of moments. */
+/** Page 3: how a day goes, in order. */
 @Composable
 private fun WelcomeDay() {
     WelcomeTitle("A day with it")
-    val moments = listOf(
+    for ((title, line) in listOf(
         "Morning" to "Your plan is ready. One tap to confirm.",
         "Start a task" to "Everything goes quiet.",
         "Break" to "Away from screens. Nothing pings you.",
         "Earned time" to "Open it when you want, after a break.",
         "Evening" to "The day in a few lines, then tomorrow.",
-    )
-    moments.forEachIndexed { index, (title, line) ->
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Column(Modifier.width(20.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.padding(top = 5.dp).size(9.dp).border(1.5.dp, if (title == "Break") Color(0xFF8A7BD6) else MaterialTheme.colorScheme.onSurface,
-                    if (isPanel()) MaterialTheme.shapes.extraSmall else androidx.compose.foundation.shape.CircleShape))
-                if (index < moments.lastIndex) androidx.compose.material3.VerticalDivider(Modifier.weight(1f).padding(vertical = 2.dp), color = panelColors().line)
-            }
-            Column(Modifier.padding(start = 10.dp, bottom = 14.dp)) {
-                PText(title, size = 15.sp, weight = FontWeight.Bold)
-                Small(line)
-            }
+    )) {
+        Column(Modifier.padding(bottom = 14.dp)) {
+            PText(title, size = 15.sp, weight = FontWeight.Bold)
+            Small(line)
         }
     }
 }
@@ -579,7 +522,7 @@ private fun RulesCard(draft: EarnDraft, data: SetupData, onChange: (EarnDraft) -
 /** What turning earning on changes, what was set up, and what must be done first. */
 @Composable
 fun ReadyContent(draft: EarnDraft, data: SetupData, alreadyOn: Boolean) {
-    PanelCard(if (alreadyOn) "Earning is on" else "What changes when you turn it on") {
+    PanelCard(if (alreadyOn) "Earned distractions are on" else "What changes when you turn it on") {
         SetupSummary.changes.forEach { Small("· $it", Modifier.padding(top = 4.dp)) }
     }
     PanelCard("You set up") {
