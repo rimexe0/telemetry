@@ -19,6 +19,10 @@
   let addRequired = '';
   let newCalm = '';
 
+  // Suggestions are only offered: a tap puts one in the form, and nothing is
+  // kept until Save (owner rule 2026-11-29: the owner sets up their own).
+  const calmSuggestions = ['Go outside', 'Stretch', 'Shower', 'Eat', 'Music', 'Rest'];
+
   void load();
   void listHabits().then(rows => { habits = rows.filter(habit => !habit.archived); }).catch(() => undefined);
   void listTasks().then(rows => { tasks = rows.filter(task => !task.archived); }).catch(() => undefined);
@@ -70,6 +74,13 @@
   function setRuleItem(index: number, value: string) {
     const item = decode(value);
     if (item) draft.rules = draft.rules.map((rule, at) => (at === index ? { ...rule, item } : rule));
+  }
+
+  $: groupSuggestions = groups.filter(group => !draft.rules.some(rule => rule.item.kind === 'group' && rule.item.id === group));
+  $: calmLeft = calmSuggestions.filter(item => !draft.recovery.some(other => other.toLowerCase() === item.toLowerCase()));
+
+  function suggestRule(group: string) {
+    draft.rules = [...draft.rules, { item: { kind: 'group', id: group }, minutes: shown.window_minutes, grayscale: true, until: '11:00' }];
   }
 
   function addCalm() {
@@ -167,6 +178,13 @@
         </div>
       {/each}
       {#if options.length}<button type="button" class="quiet-button" on:click={addRule}>+ Unlock</button>{/if}
+      {#if groupSuggestions.length}
+        <ul class="chips" aria-label="Suggested unlocks">
+          {#each groupSuggestions as group (group)}
+            <li class="suggest"><button type="button" on:click={() => suggestRule(group)}>+ {group} → {shown.window_minutes} min grayscale until 11:00</button></li>
+          {/each}
+        </ul>
+      {/if}
     </fieldset>
 
     <fieldset>
@@ -176,6 +194,13 @@
           <li>{item} <button type="button" class="x" aria-label="Remove {item}" on:click={() => { draft.recovery = draft.recovery.filter((_, at) => at !== index); }}>×</button></li>
         {/each}
       </ul>
+      {#if calmLeft.length}
+        <ul class="chips" aria-label="Suggested calm things">
+          {#each calmLeft as item (item)}
+            <li class="suggest"><button type="button" on:click={() => { draft.recovery = [...draft.recovery, item]; }}>+ {item}</button></li>
+          {/each}
+        </ul>
+      {/if}
       <div class="row">
         <input placeholder="New calm thing" maxlength="80" bind:value={newCalm} aria-label="New calm thing" on:keydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addCalm(); } }} />
         <button type="button" class="quiet-button" disabled={!newCalm.trim()} on:click={addCalm}>Add</button>
@@ -219,6 +244,9 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
   .chips li { align-items: center; border: 1px solid var(--line); display: inline-flex; font-size: .8rem; gap: 2px; padding: 0 0 0 8px; }
   .chips li.muted { border: 0; padding: 0; }
+  .chips li.suggest { border-style: dashed; padding: 0; }
+  .chips li.suggest button { background: none; border: 0; color: var(--muted); font-size: .8rem; min-height: 28px; padding: 0 8px; }
+  .chips li.suggest button:hover, .chips li.suggest button:focus-visible { color: var(--fg); }
   .rule { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 10px; }
   .x { background: none; border: 0; color: var(--muted); min-height: 28px; padding: 0 6px; }
   .x:hover:not(:disabled), .x:focus-visible { background: none; color: var(--fg); }
