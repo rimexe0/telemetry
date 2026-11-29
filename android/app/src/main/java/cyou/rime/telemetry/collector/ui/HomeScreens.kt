@@ -37,8 +37,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -114,9 +114,10 @@ enum class Place(val label: String, val icon: ImageVector) {
 @Composable
 fun PlaceBar(current: Place, onSelect: (Place) -> Unit) {
     if (!isPanel()) {
-        NavigationBar {
+        // Material 3 Expressive's short navigation bar.
+        ShortNavigationBar {
             for (place in Place.entries) {
-                NavigationBarItem(selected = place == current, onClick = { onSelect(place) }, icon = { Icon(place.icon, contentDescription = null) }, label = { Text(place.label) })
+                ShortNavigationBarItem(selected = place == current, onClick = { onSelect(place) }, icon = { Icon(place.icon, contentDescription = null) }, label = { Text(place.label) })
             }
         }
         return

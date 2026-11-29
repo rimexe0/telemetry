@@ -5,12 +5,15 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -134,7 +137,7 @@ private val LocalPanelColors = staticCompositionLocalOf { PanelDark }
 /**
  * The app's look, as chosen in Settings → Look: the panel's palette, type
  * and square shapes on Material 3's components, or Material You with the
- * system's colours and Material's own type and shapes. Light, dark or as the phone is set.
+ * system's colours and Material 3 Expressive's type, shapes and motion. Light, dark or as the phone is set.
  */
 @Composable
 fun TelemetryTheme(content: @Composable () -> Unit) {
@@ -151,10 +154,11 @@ fun TelemetryTheme(content: @Composable () -> Unit) {
             val scheme = when {
                 Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 dark -> darkColorScheme()
-                else -> lightColorScheme()
+                else -> expressiveLightColorScheme()
             }
+            // Material 3 Expressive: the system's colours with its springy motion, shapes and type.
             CompositionLocalProvider(LocalLook provides LookStyle.YOU, LocalPanelColors provides youColors(scheme, dark)) {
-                MaterialTheme(colorScheme = scheme, content = content)
+                MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = Shapes(), typography = Typography(), content = content)
             }
         }
     }

@@ -1,53 +1,75 @@
 package cyou.rime.telemetry.collector
 
-import android.annotation.SuppressLint
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
-import android.graphics.Shader
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import cyou.rime.telemetry.collector.ui.BreakAction
+import cyou.rime.telemetry.collector.ui.BreakOverlay
 import java.time.Duration
 import java.time.Instant
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * The break screen (docs/tasks-and-pomodoro.md): while a break runs it covers
  * everything, over the accessibility service when it runs and as an app
- * overlay otherwise. A slow sky goes from dusk to dawn as the break passes,
- * with no numbers to stare at. Call, Messages and WhatsApp open those apps,
- * and it steps aside while one of the essentials is in front. "Urgent" ends
- * the break; distractions stay closed. Nothing else appears in a break.
+ * overlay otherwise. It is drawn with Compose ([BreakOverlay]): a slow sky
+ * goes from dusk into night as the break passes, the sun sets and the moon
+ * rises, with no numbers to stare at; when the break ends it turns to dawn
+ * and fades away. Call, Messages and WhatsApp open those apps, and it steps
+ * aside while one of the essentials is in front. "Urgent" ends the break;
+ * distractions stay closed. Nothing else appears in a break.
  */
 object BreakScreen {
     private val main = Handler(Looper.getMainLooper())
-    private var root: FrameLayout? = null
-    private var sky: SkyView? = null
+    private var root: ComposeView? = null
+    private var owner: OverlayOwner? = null
+    private var params: WindowManager.LayoutParams? = null
     private var host: Any? = null
     private var stepAside = false
-    private var foreground = ""
     private var last: EarnNow? = null
-    private var confirming = false
+
+    /** The break the scene shows: its start and end. */
+    internal val span = mutableStateOf<Pair<Instant?, Instant?>>(null to null)
+    internal val confirming = mutableStateOf(false)
+    /** The break has ended: the scene turns to dawn and fades, then the window goes. */
+    internal val leaving = mutableStateOf(false)
+    /** How long the scene takes to come in: slowly at a break's start, quickly when it comes back after a call. */
+    internal val entrance = mutableIntStateOf(2600)
+    /** Debug builds: draw the sky without the shader, as phones before Android 13 do. */
+    internal var plain = false
+
+    /** When this break was first seen, for a break whose start is not known. */
+    private var seenUntil: Instant? = null
+    private var seenAt: Instant? = null
+    /** The break that has already come in once, so a return after a call comes in quickly. */
+    private var shownUntil: Instant? = null
+    /** Debug builds: a made-up break, from MainActivity's debug_break extra. */
+    private var debugSpan: Pair<Instant, Instant>? = null
+    private var debugContext: Context? = null
+    private val debugEnd = Runnable {
+        debugSpan = null
+        debugContext?.let { EarnRuntime.apply(it) }
+    }
+
     private val poll = object : Runnable {
         override fun run() {
             val context = (host as? Context) ?: return
@@ -61,12 +83,11 @@ object BreakScreen {
         }
     }
 
-    /** True while the break screen is on the screen. */
-    val showing: Boolean get() = root != null
+    /** True while the break screen is on the screen (not while it fades out after the break). */
+    val showing: Boolean get() = root != null && !leaving.value
 
     /** The app now in front, from the accessibility service. */
     fun foreground(context: Context, pkg: String) {
-        foreground = pkg
         val current = last ?: return
         if (!current.rest) return
         val essential = pkg in current.essentials && pkg != context.packageName
@@ -76,13 +97,14 @@ object BreakScreen {
         }
     }
 
-    /** Shows, keeps or removes the screen for [now]. Main thread. */
-    fun follow(context: Context, now: EarnNow) {
+    /** Shows, keeps or removes the screen for [state]. Main thread. */
+    fun follow(context: Context, state: EarnNow) {
+        val now = withDebug(state)
         last = now
         if (!now.rest) {
             stepAside = false
-            confirming = false
-            remove()
+            confirming.value = false
+            leave()
             return
         }
         if (stepAside) {
@@ -92,142 +114,124 @@ object BreakScreen {
         val service = TelemetryAccessibilityService.connected
         val wantedHost: Any? = service ?: context.applicationContext.takeIf { Settings.canDrawOverlays(it) }
         if (wantedHost == null) return
+        span.value = spanOf(now)
         if (root != null && host === wantedHost) {
-            sky?.span(now.state?.session?.workEnd, now.restUntil)
+            if (leaving.value) {
+                leaving.value = false
+                touchable(true)
+            }
             return
         }
         remove()
         val hostContext = wantedHost as Context
-        val view = build(hostContext, now)
+        val until = span.value.second
+        entrance.intValue = if (until != null && until == shownUntil) 900 else 2600
+        shownUntil = until
+        val lifecycle = OverlayOwner()
+        val view = ComposeView(hostContext).apply {
+            setViewTreeLifecycleOwner(lifecycle)
+            setViewTreeSavedStateRegistryOwner(lifecycle)
+            setViewTreeViewModelStoreOwner(lifecycle)
+            setContent { BreakOverlay(actions(hostContext), onUrgent = { EarnActions.urgent(hostContext.applicationContext) }, onGone = { gone(this) }) }
+        }
         val type = if (service != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        val params = WindowManager.LayoutParams(
+        // Translucent, so the sky can fade in over what was on the screen; it takes every touch all the same.
+        val layout = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             type,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.OPAQUE,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
         ).apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
-        runCatching { hostContext.getSystemService(WindowManager::class.java).addView(view, params) }.onSuccess {
+        lifecycle.start()
+        runCatching { hostContext.getSystemService(WindowManager::class.java).addView(view, layout) }.onSuccess {
             root = view
+            owner = lifecycle
+            params = layout
             host = wantedHost
-        }
+            leaving.value = false
+        }.onFailure { lifecycle.destroy() }
+    }
+
+    /** The buttons a break offers: the essentials, WhatsApp only when it is installed. */
+    private fun actions(context: Context): List<BreakAction> = listOfNotNull(
+        BreakAction("Call") { open(context, Intent(Intent.ACTION_DIAL)) },
+        BreakAction("SMS") { open(context, Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING)) },
+        context.packageManager.getLaunchIntentForPackage(EarnRuntime.WHATSAPP)?.let { launch -> BreakAction("WhatsApp") { open(context, launch) } },
+    )
+
+    /** The break is over: dawn, then the window goes. Touches pass through at once. */
+    private fun leave() {
+        if (root == null) return
+        if (leaving.value) return
+        leaving.value = true
+        touchable(false)
+        // If no frame comes (the screen is off), the window still goes.
+        val view = root
+        main.postDelayed({ if (root === view && leaving.value) remove() }, 6_000L)
+    }
+
+    private fun gone(view: ComposeView) {
+        if (root === view && leaving.value) remove()
+    }
+
+    private fun touchable(on: Boolean) {
+        val view = root ?: return
+        val layout = params ?: return
+        val context = host as? Context ?: return
+        layout.flags = if (on) layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { context.getSystemService(WindowManager::class.java).updateViewLayout(view, layout) }
     }
 
     private fun remove() {
         val view = root ?: return
         val context = host as? Context
         runCatching { context?.getSystemService(WindowManager::class.java)?.removeView(view) }
-        sky?.stop()
+        runCatching { view.disposeComposition() }
+        owner?.destroy()
         root = null
-        sky = null
+        owner = null
+        params = null
         host = null
+        leaving.value = false
     }
 
-    @SuppressLint("SetTextI18n")
-    private fun build(context: Context, now: EarnNow): FrameLayout {
-        val density = context.resources.displayMetrics.density
-        fun dp(value: Int) = (value * density).toInt()
-        val frame = FrameLayout(context)
-        // The sky and its round buttons stay their own; the label follows the look (Settings → Look).
-        val panel = cyou.rime.telemetry.collector.ui.LookStore.read(context).style == cyou.rime.telemetry.collector.ui.LookStyle.PANEL
-        val skyView = SkyView(context).also { it.span(now.state?.session?.workEnd, now.restUntil) }
-        frame.addView(skyView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        sky = skyView
+    /** The break's start and end; a break with no known start starts when it was first seen. */
+    private fun spanOf(now: EarnNow): Pair<Instant?, Instant?> {
+        debugSpan?.let { return it }
+        val until = now.restUntil
+        val from = now.state?.session?.workEnd?.takeIf { until == null || it.isBefore(until) }
+        if (from != null) return from to until
+        if (seenUntil != until || seenAt == null) {
+            seenUntil = until
+            seenAt = Instant.now()
+        }
+        return seenAt to until
+    }
 
-        val top = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(96), dp(24), 0)
-        }
-        top.addView(TextView(context).apply {
-            text = "BREAK"
-            textSize = 12f
-            letterSpacing = 0.35f
-            typeface = Typeface.create(if (panel) Typeface.MONOSPACE else Typeface.SANS_SERIF, Typeface.BOLD)
-            setTextColor(Color.argb(200, 255, 255, 255))
-            gravity = Gravity.CENTER
-        })
-        top.addView(TextView(context).apply {
-            text = "Rest. Everything else waits."
-            textSize = 19f
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(Color.argb(235, 255, 255, 255))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        })
-        frame.addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+    private fun withDebug(state: EarnNow): EarnNow {
+        val span = debugSpan?.takeIf { Instant.now().isBefore(it.second) } ?: return state
+        return state.copy(rest = true, restUntil = span.second)
+    }
 
-        val bottom = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), 0, dp(20), dp(40))
-        }
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        fun pill(label: String, onClick: () -> Unit) = TextView(context).apply {
-            text = label
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.argb(46, 255, 255, 255))
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
-            setOnClickListener { onClick() }
-        }.also { view ->
-            row.addView(view, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
-        }
-        pill("Call") { open(context, Intent(Intent.ACTION_DIAL)) }
-        pill("SMS") { open(context, Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING)) }
-        context.packageManager.getLaunchIntentForPackage(EarnRuntime.WHATSAPP)?.let { launch -> pill("WhatsApp") { open(context, launch) } }
-        bottom.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        val urgentLine = TextView(context).apply {
-            textSize = 13f
-            setTextColor(Color.argb(150, 255, 255, 255))
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(22), dp(16), dp(6))
-        }
-        val confirm = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-        }
-        fun small(label: String, onClick: () -> Unit) = TextView(context).apply {
-            text = label
-            textSize = 14f
-            setTextColor(Color.argb(220, 255, 255, 255))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setOnClickListener { onClick() }
-        }.also(confirm::addView)
-        fun showUrgent() {
-            urgentLine.text = if (confirming) "End the break for something urgent? Distractions stay closed." else "Urgent"
-            confirm.visibility = if (confirming) View.VISIBLE else View.GONE
-        }
-        urgentLine.setOnClickListener {
-            if (!confirming) {
-                confirming = true
-                showUrgent()
-            }
-        }
-        small("Keep resting") {
-            confirming = false
-            showUrgent()
-        }
-        small("End the break") {
-            confirming = false
-            val app = context.applicationContext
-            EarnActions.urgent(app)
-        }
-        showUrgent()
-        bottom.addView(urgentLine)
-        bottom.addView(confirm)
-        frame.addView(bottom, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        return frame
+    /**
+     * Debug builds only (MainActivity's debug_break): shows the break screen
+     * for a made-up break of [seconds], already [from] of the way through
+     * (0 to 1). Nothing is recorded or sent.
+     */
+    fun debug(context: Context, seconds: Int, from: Float, plainSky: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        val total = seconds.coerceIn(5, 3600) * 1000L
+        val now = Instant.now()
+        val start = now.minusMillis((total * from.coerceIn(0f, 0.99f)).toLong())
+        val end = start.plusMillis(total)
+        plain = plainSky
+        debugSpan = start to end
+        debugContext = context.applicationContext
+        main.removeCallbacks(debugEnd)
+        main.postDelayed(debugEnd, Duration.between(now, end).toMillis())
+        EarnRuntime.apply(context)
     }
 
     /** Opens an essential; the screen steps aside while it is in front. */
@@ -258,125 +262,23 @@ object BreakScreen {
     }.getOrNull()
 }
 
-/**
- * The break's sky: dusk at the start of the break, dawn at its end. The
- * colours, a slowly rising sun and fading stars carry the time; slow mist
- * drifts over dark hills. Nothing counts.
- */
-class SkyView(context: Context) : View(context) {
-    private var from: Instant? = null
-    private var to: Instant? = null
-    private var running = true
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val mist = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stars = List(70) { index ->
-        val random = java.util.Random(index * 7919L)
-        floatArrayOf(random.nextFloat(), random.nextFloat() * 0.62f, 0.6f + random.nextFloat() * 1.6f, random.nextFloat() * 6.28f)
-    }
-    private val started = SystemClock.uptimeMillis()
-    private var lastFrame = 0L
+/** What Compose needs from a window that no activity owns: a lifecycle, saved state and view models. */
+private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val registry = LifecycleRegistry(this)
+    private val saved = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
+    override val viewModelStore = ViewModelStore()
 
-    fun span(start: Instant?, end: Instant?) {
-        from = start
-        to = end
-        invalidate()
+    fun start() {
+        saved.performAttach()
+        saved.performRestore(null)
+        registry.currentState = Lifecycle.State.RESUMED
     }
 
-    fun stop() {
-        running = false
-    }
-
-    private fun progress(): Float {
-        val start = from ?: return 0f
-        val end = to ?: return 0f
-        val total = Duration.between(start, end).toMillis().toFloat()
-        if (total <= 0f) return 1f
-        return (Duration.between(start, Instant.now()).toMillis() / total).coerceIn(0f, 1f)
-    }
-
-    private fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
-        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt(),
-    )
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0 || h <= 0) return
-        val p = progress()
-        // Eased, so the change is felt more than seen.
-        val t = (0.5f - 0.5f * cos(PI.toFloat() * p))
-        val seconds = (SystemClock.uptimeMillis() - started) / 1000f
-
-        val topColor = mix(Color.rgb(14, 16, 42), Color.rgb(118, 160, 205), t)
-        val midColor = mix(Color.rgb(58, 38, 88), Color.rgb(236, 196, 180), t)
-        val lowColor = mix(Color.rgb(196, 98, 76), Color.rgb(255, 222, 160), t)
-        paint.shader = LinearGradient(0f, 0f, 0f, h * 0.78f, intArrayOf(topColor, midColor, lowColor), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
-
-        // Stars fade as the light comes, twinkling very slowly.
-        for (star in stars) {
-            val alpha = ((1f - t * 1.4f).coerceIn(0f, 1f) * (0.55f + 0.45f * sin(seconds * 0.35f + star[3]))).coerceIn(0f, 1f)
-            if (alpha <= 0.02f) continue
-            paint.color = Color.argb((alpha * 210).toInt(), 255, 250, 235)
-            canvas.drawCircle(star[0] * w, star[1] * h, star[2] * resources.displayMetrics.density, paint)
-        }
-
-        // The sun rises from below the hills to a little above them.
-        val horizon = h * 0.74f
-        val radius = w * 0.13f
-        val sunY = horizon + radius * 1.2f - (h * 0.30f) * t
-        val breathe = 1f + 0.025f * sin(seconds * 0.5f)
-        paint.shader = RadialGradient(w * 0.5f, sunY, radius * 3.2f * breathe,
-            intArrayOf(Color.argb(150, 255, 214, 150), Color.argb(0, 255, 200, 140)), null, Shader.TileMode.CLAMP)
-        canvas.drawCircle(w * 0.5f, sunY, radius * 3.2f * breathe, paint)
-        paint.shader = null
-        paint.color = mix(Color.rgb(255, 170, 120), Color.rgb(255, 240, 205), t)
-        canvas.drawCircle(w * 0.5f, sunY, radius, paint)
-
-        // Mist drifting slowly across, soft-edged.
-        for (band in 0 until 3) {
-            val y = horizon - h * (0.06f + band * 0.07f)
-            val shift = ((seconds * (6f + band * 3f)) % (w * 2)) - w
-            val cx = shift + w * 0.55f
-            mist.shader = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(34 + band * 10, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
-            canvas.save()
-            canvas.translate(cx, y)
-            canvas.scale(w * 0.6f, h * 0.03f)
-            canvas.drawCircle(0f, 0f, 1f, mist)
-            canvas.restore()
-        }
-
-        // Two layers of hills.
-        drawHills(canvas, w, h, horizon - h * 0.02f, h * 0.045f, 1.7f, seconds * 0.02f, mix(Color.rgb(40, 30, 62), Color.rgb(96, 110, 140), t))
-        drawHills(canvas, w, h, horizon + h * 0.04f, h * 0.06f, 1.1f, 1.3f, mix(Color.rgb(16, 14, 30), Color.rgb(46, 58, 78), t))
-
-        if (running && isAttachedToWindow) {
-            // About 20 frames a second is plenty for something this slow.
-            val nowMs = SystemClock.uptimeMillis()
-            val wait = (50L - (nowMs - lastFrame)).coerceIn(0L, 50L)
-            lastFrame = nowMs + wait
-            postInvalidateDelayed(wait)
-        }
-    }
-
-    private val hills = Path()
-
-    private fun drawHills(canvas: Canvas, w: Float, h: Float, base: Float, amp: Float, freq: Float, phase: Float, color: Int) {
-        hills.reset()
-        hills.moveTo(0f, h)
-        var x = 0f
-        val step = w / 48f
-        while (x <= w + step) {
-            val y = base - amp * (0.6f * sin(x / w * PI.toFloat() * 2 * freq + phase) + 0.4f * sin(x / w * PI.toFloat() * 5.3f * freq + phase * 1.7f))
-            hills.lineTo(x, y)
-            x += step
-        }
-        hills.lineTo(w, h)
-        hills.close()
-        paint.color = color
-        canvas.drawPath(hills, paint)
+    fun destroy() {
+        if (registry.currentState == Lifecycle.State.INITIALIZED) return
+        registry.currentState = Lifecycle.State.DESTROYED
+        viewModelStore.clear()
     }
 }

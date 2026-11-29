@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -590,6 +592,7 @@ fun ReadyContent(draft: EarnDraft, data: SetupData, alreadyOn: Boolean) {
 }
 
 /** A button that waits while what it sent is on its way: a small spinner in place of its words. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SendingButton(text: String, sending: Boolean, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     if (!sending) {
@@ -597,6 +600,8 @@ fun SendingButton(text: String, sending: Boolean, modifier: Modifier = Modifier,
         return
     }
     Box(modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        if (isPanel()) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        // Material 3 Expressive's morphing loading shape.
+        else LoadingIndicator(Modifier.size(40.dp))
     }
 }

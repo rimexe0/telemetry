@@ -17,7 +17,8 @@ fun setting(name: String): String? = (project.findProperty(name) ?: localPropert
 
 android {
     namespace = "cyou.rime.telemetry.collector"
-    compileSdk = 36
+    // Material 3 1.5 (the Expressive theme) needs Android 17's APIs to compile against; targetSdk stays.
+    compileSdk = 37
 
     buildFeatures {
         buildConfig = true
@@ -72,8 +73,10 @@ dependencies {
     testImplementation("org.json:json:20260814")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation(platform("androidx.compose:compose-bom:2026.05.01"))
-    implementation("androidx.compose.material3:material3")
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    // Material 3 1.5: the Expressive theme and components for the Material You look.
+    // (The 2026.11 BOM brings Compose 1.13, which needs the Android 37.1 platform.)
+    implementation("androidx.compose.material3:material3:1.5.0")
     // The few icons the bars and buttons use (back, the places, add, close).
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.health.connect:connect-client:1.1.0")
