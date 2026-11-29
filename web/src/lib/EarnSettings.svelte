@@ -136,7 +136,7 @@
   ];
 </script>
 
-<section class="earn-settings" aria-label="When distractions open">
+<section class="earn-settings" aria-label="Distractions">
   {#if waiting}<p class="muted small">A looser change waits until {waitStart(waiting)}.</p>{/if}
 
   <form on:submit|preventDefault={save}>
