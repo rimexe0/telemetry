@@ -38,6 +38,9 @@ final class AppModel: ObservableObject {
     private var polling: Task<Void, Never>?
     private var previous: Phase = .idle
     private var previousSession: Int64?
+    /// The first answer only sets where things are: a restart mid-session
+    /// shows no start effect.
+    private var settled = false
 
     init(backend: Backend, helper: HelperSupervisor, demo: String?) {
         self.backend = backend
@@ -106,7 +109,8 @@ final class AppModel: ObservableObject {
         } else if old == .rest {
             breakOverlay.hide()
         }
-        if (new == .work && old != .windDown) || (new == .open && old != .open) {
+        defer { if reply != nil { settled = true } }
+        if settled, (new == .work && old != .windDown) || (new == .open && old != .open) {
             let title = new == .open ? (earn?.free == true ? "Free time" : "Window open") : (sessionTask?.title ?? "Work")
             effects.start(title: title, minutes: moment.minutesLeft(at: clock), warm: new == .open)
         }

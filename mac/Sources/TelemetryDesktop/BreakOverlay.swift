@@ -148,6 +148,9 @@ struct BreakView: View {
                 Text("End the break for something urgent? Distractions stay closed.")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.85))
+                if let error = model.lastError {
+                    Text(error).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                }
                 HStack(spacing: 8) {
                     Button("Keep resting") { confirming = false }
                         .quietButton()
