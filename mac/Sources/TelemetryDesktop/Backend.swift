@@ -143,7 +143,7 @@ final class DemoBackend: Backend {
             let day = DayPlan(day: String(plan.dropFirst("earn/plan/".count)), dead: false, confirmed: false, items: items)
             return (200, (try? JSON.encoder.encode(day)) ?? Data())
         case ("GET", let day) where day.hasPrefix("earn/day/"):
-            return (200, Data(#"{"insight":"Most of today's work was in the morning; the afternoon session drifted to YouTube for 6 minutes.","sessions":[{"id":40,"kind":"work","task":"Japanese","minutes":25,"answer":"yes"},{"id":41,"kind":"work","task":"Japanese","minutes":25,"answer":"partly"},{"id":42,"kind":"window","minutes":8}],"distraction_minutes":8,"breaks":{"taken":3,"urgent":0}}"#.utf8))
+            return (200, Data(#"{"insight":{"text":"Most of today's work was in the morning; the afternoon session drifted to YouTube for 6 minutes."},"sessions":[{"id":40,"kind":"work","task":"Japanese","minutes":25,"answer":"yes"},{"id":41,"kind":"work","task":"Japanese","minutes":25,"answer":"partly"},{"id":42,"kind":"window","minutes":8}],"urgent_breaks":0,"answers":{"yes":1,"partly":1}}"#.utf8))
         case ("POST", let done) where done.hasPrefix("tasks/"):
             if let id = Int64(done.split(separator: "/")[1]), let index = answer.earn?.tasks?.firstIndex(where: { $0.id == id }) {
                 answer.earn?.tasks?[index].done = done.hasSuffix("/done")

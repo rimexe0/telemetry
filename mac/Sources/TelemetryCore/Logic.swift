@@ -179,7 +179,8 @@ public enum Rules {
         guard let insights else { return [] }
         var lines: [String] = []
         if case .bool(true)? = insights["missing"] {
-            lines.append("Nothing was recorded for this session")
+            // Missing records are never read as time off the task.
+            return ["Nothing was recorded for this session"]
         }
         if let share = (insights["on_task_share"] ?? insights["on_target_share"])?.number {
             let percent = share <= 1 ? share * 100 : share

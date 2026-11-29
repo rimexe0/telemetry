@@ -108,4 +108,34 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(Rules.moment(Demo.answer("winddown", now: Date()), at: Date()).phase, .windDown)
         XCTAssertTrue(Rules.planDue(Demo.answer("plan", now: Date()).earn))
     }
+
+    // Answers recorded from the parent's test server (throwaway database).
+    func server(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
+        return try Data(contentsOf: url)
+    }
+
+    func testDecodesTheServersState() throws {
+        let earn = try JSON.decoder.decode(EarnState.self, from: server("server-today"))
+        XCTAssertEqual(earn.enabled, true)
+        XCTAssertEqual(earn.tasks?.first?.title, "Japanese study")
+        XCTAssertEqual(earn.tasks?.first?.levels, [12, 30, 60])
+        XCTAssertEqual(earn.bank?.minutes, 8)
+        XCTAssertEqual(earn.free, true)
+        XCTAssertEqual(earn.settings?.work, 25)
+        XCTAssertEqual(Rules.progressText(earn.tasks![0], settings: earn.settings), "Done for today")
+        // Microseconds and an offset.
+        XCTAssertNotNil(JSON.parseDate("2026-11-29T17:48:21.356413+03:00"))
+    }
+
+    func testDecodesTheServersPlanAndDay() throws {
+        let plan = try JSON.decoder.decode(DayPlan.self, from: server("server-plan"))
+        XCTAssertEqual(plan.items.first?.title, "Japanese study")
+        XCTAssertEqual(plan.items.first?.maxMinutes, 180)
+        let day = try JSON.decoder.decode([String: JSONValue].self, from: server("server-day"))
+        guard case .array(let sessions)? = day["sessions"] else { return XCTFail("no sessions") }
+        XCTAssertEqual(sessions.first?["answer"]?.string, "yes")
+        XCTAssertEqual(Rules.insightLines(sessions.first?["insights"].flatMap { if case .object(let o) = $0 { return o }; return nil }),
+                       ["Nothing was recorded for this session"])
+    }
 }

@@ -201,12 +201,16 @@ struct ReviewView: View {
                         }
                     }
                 }
-                if let minutes = day["distraction_minutes"]?.number {
-                    Text("\(Int(minutes.rounded())) min on distractions").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                if case .array(let sessions)? = day["sessions"] {
+                    let open = sessions.filter { $0["kind"]?.string != "work" }
+                    let minutes = open.compactMap { $0["minutes"]?.number }.reduce(0, +)
+                    if !open.isEmpty {
+                        Text("\(open.count) distraction sessions, \(Int(minutes.rounded())) min")
+                            .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    }
                 }
-                if let breaks = day["breaks"], let taken = breaks["taken"]?.number {
-                    let urgent = Int(breaks["urgent"]?.number ?? 0)
-                    Text("\(Int(taken)) breaks" + (urgent > 0 ? ", \(urgent) ended as urgent" : ""))
+                if let urgent = day["urgent_breaks"]?.number, urgent > 0 {
+                    Text(urgent == 1 ? "1 break ended as urgent" : "\(Int(urgent)) breaks ended as urgent")
                         .font(.system(size: 12)).foregroundStyle(Palette.muted)
                 }
                 if let insight = day["insight"]?.string ?? day["insight"]?["text"]?.string {
