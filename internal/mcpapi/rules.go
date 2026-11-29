@@ -68,7 +68,7 @@ func taskTitles(ctx context.Context, repository store.Repository) (map[int64]str
 func addRuleTools(server *mcp.Server, repository store.Repository) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "task_rules",
-		Description: "What counts as doing each task: its apps, sites and project folders. " + taskRuleNotes,
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. What counts as doing each task: its apps, sites and project folders. " + taskRuleNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input TaskRulesInput) (*mcp.CallToolResult, TaskRulesOutput, error) {
 		rules, err := repository.ListActivityContextRules(ctx, false)
 		if err != nil {
@@ -88,7 +88,7 @@ func addRuleTools(server *mcp.Server, repository store.Repository) {
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "change_task_rules",
-		Description: "Add or remove rules for what counts as doing a task. " + taskRuleNotes +
+		Description: "RETIRED 2026-11-29: the old planning, kept for history. Use today, goals_and_tasks, pomodoros and set_earn_plan instead. Add or remove rules for what counts as doing a task. " + taskRuleNotes +
 			" The owner describing their task in this conversation is the approval. Every change is logged; recent_changes lists it and revert_change undoes it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input ChangeTaskRulesInput) (*mcp.CallToolResult, ChangeTaskRulesOutput, error) {
 		changes := make([]store.TaskRuleChange, 0, len(input.Changes))
