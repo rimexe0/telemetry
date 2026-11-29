@@ -179,7 +179,7 @@ type BlockingScheduleOutput struct {
 	Earn         policy.Earn  `json:"earn"`
 	EarnNext     *policy.Earn `json:"earn_next,omitempty"`
 	EarnNextFrom string       `json:"earn_next_from,omitempty"`
-	Notes            string               `json:"notes"`
+	Notes        string       `json:"notes"`
 }
 
 type OutsideRuleIO struct {

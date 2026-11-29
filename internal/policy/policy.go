@@ -262,11 +262,11 @@ type Decision struct {
 	// Telemetry extension has been quiet this long; zero asks nothing.
 	RequireExtensionSeconds int `json:"require_extension_seconds,omitempty"`
 	// Grayscale asks devices to turn their screens grayscale (wind-down).
-	Grayscale     bool     `json:"grayscale,omitempty"`
+	Grayscale bool `json:"grayscale,omitempty"`
 	// Focus asks devices to turn on their focus mode and go quiet; Rest
 	// asks them to show the break screen over everything.
-	Focus bool `json:"focus,omitempty"`
-	Rest  bool `json:"rest,omitempty"`
+	Focus         bool     `json:"focus,omitempty"`
+	Rest          bool     `json:"rest,omitempty"`
 	BlockedGroups []string `json:"blocked_groups"`
 	Blocked       Targets  `json:"blocked"`
 	AlwaysAllowed Targets  `json:"always_allowed"`
