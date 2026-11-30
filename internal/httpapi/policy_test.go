@@ -43,7 +43,7 @@ func TestPolicyConfigAndCurrentDecision(t *testing.T) {
 	if response, _ := serve(t, server, http.MethodPut, "/v1/policy/config", `{"config":{"distractions":[{"id":"a"},{"id":"a"}]}}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("duplicate ids status = %d", response.Code)
 	}
-	response, saved := serve(t, server, http.MethodPut, "/v1/policy/config", `{"config":{"distractions":[{"id":"social","domains":["Feed.Example.com"]}]},"note":"first list"}`)
+	response, saved := serve(t, server, http.MethodPut, "/v1/policy/config", `{"config":{"blocking":true,"distractions":[{"id":"social","domains":["Feed.Example.com"]}]},"note":"first list"}`)
 	if response.Code != http.StatusOK || saved["policy"].(map[string]any)["id"].(float64) != 1 {
 		t.Fatalf("save = %d %v", response.Code, saved)
 	}
@@ -109,5 +109,30 @@ func TestLockUntilPlannedDoesNotLockWhenWakingIsNotKnown(t *testing.T) {
 	// The fake has no records, so there is no wake time: missing evidence locks nothing.
 	if decision["mode"] == "plan_gate" || decision["block_all"] == true {
 		t.Fatalf("decision = %v", decision)
+	}
+}
+
+func TestBasicModeTracksButBlocksNothing(t *testing.T) {
+	activity := int64(1)
+	now := time.Now().UTC()
+	repository := &fakeRepository{plan: &store.Plan{PlanDate: now.Format("2006-01-02"), VersionID: 4, Blocks: []store.PlanBlock{
+		{ID: 9, ActivityID: &activity, Title: "Client work", StartTime: now.Add(-30 * time.Minute), DurationMinutes: 60, State: "active"},
+	}}}
+	server := ownerTestServer(t, repository)
+	if response, _ := serve(t, server, http.MethodPut, "/v1/policy/config", `{"config":{"distractions":[{"id":"social","domains":["feed.example.com"]}]}}`); response.Code != http.StatusOK {
+		t.Fatalf("save = %d", response.Code)
+	}
+	_, payload := serve(t, server, http.MethodGet, "/v1/policy/current", "")
+	decision := payload["decision"].(map[string]any)
+	// The rules still say what they would do (work), but nothing closes.
+	if decision["mode"] != "work" || len(decision["blocked_groups"].([]any)) != 0 || len(decision["blocked"].(map[string]any)["domains"].([]any)) != 0 || payload["blocking"] != false {
+		t.Fatalf("basic mode decision = %v", payload)
+	}
+	_, payload = serve(t, server, http.MethodGet, "/v1/policy/timeline?hours=2", "")
+	for _, segment := range payload["segments"].([]any) {
+		d := segment.(map[string]any)["decision"].(map[string]any)
+		if len(d["blocked_groups"].([]any)) != 0 || d["block_all"] == true {
+			t.Fatalf("basic mode timeline blocks: %v", d)
+		}
 	}
 }

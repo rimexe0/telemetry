@@ -102,10 +102,14 @@ systemctl --user restart telemetry-collector.service
 systemctl --user start telemetry-update@collector.timer
 loginctl enable-linger "$USER" 2>/dev/null || echo "Run: sudo loginctl enable-linger $USER, so Telemetry runs without a login."
 
+# Basic setup asks for no password (owner request 2026-11-30): the browser
+# policies below are the strict step and run only with TELEMETRY_STRICT=1.
+strict="${TELEMETRY_STRICT:-}"
+
 # Chromium browsers read policy from these folders (Helium from /etc/chromium):
 # it makes every profile install the Telemetry extension from this collector,
 # and it cannot be turned off there.
-for policy_dir in /etc/chromium /etc/opt/chrome /etc/brave /etc/opt/edge; do
+[[ -n "$strict" ]] && for policy_dir in /etc/chromium /etc/opt/chrome /etc/brave /etc/opt/edge; do
   policy="$policy_dir/policies/managed/telemetry.json"
   if ! cmp -s jobs/telemetry-browser-policy.json "$policy"; then
     echo "Installing the browser policy that keeps the Telemetry extension installed in $policy_dir (asks for your password)"
@@ -121,6 +125,7 @@ done
 # Firefox itself installs only a package Mozilla signed. Flatpak copies read
 # policy from inside their sandbox and are not covered.
 for browser in librewolf firefox; do
+  [[ -n "$strict" ]] || break
   command -v "$browser" >/dev/null || continue
   [[ "$browser" != firefox ]] || grep -qa META-INF/mozilla.rsa "$dir/extension.xpi" || continue
   policy="/etc/$browser/policies/policies.json"
@@ -138,8 +143,14 @@ for browser in librewolf firefox; do
   fi
 done
 
+if [[ -n "$strict" ]]; then
+  browser_note="Restart your browser once; it then installs the Telemetry extension in every profile.
+Turn on Allow in Incognito in the extension's Details."
+else
+  browser_note="Browser extension: open $dir/extension.xpi in Firefox or LibreWolf to add it.
+To have it installed by system policy (asks for your password), run this again with TELEMETRY_STRICT=1."
+fi
 echo "
 Done. Telemetry now updates itself.
-Restart your browser once; it then installs the Telemetry extension in every profile.
-Turn on Allow in Incognito in the extension's Details.
+$browser_note
 To read physical input, add yourself to the input group once: sudo usermod -aG input $USER, then log in again."
