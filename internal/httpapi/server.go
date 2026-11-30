@@ -53,6 +53,10 @@ type Config struct {
 	PairingEnabled          bool
 	// DeviceSessions, when set, lets paired devices open owner panel views.
 	DeviceSessions *DeviceSessions
+	// ReleaseCheck, when set, makes this machine look for a new release now:
+	// a paired device asks for it when the owner installs an update, so the
+	// server has the new version first (owner 2026-11-30).
+	ReleaseCheck func()
 	// Changes, when set, wakes devices waiting on /v1/device/now as soon as
 	// something that affects them changes.
 	Changes *changes.Feed
@@ -147,6 +151,7 @@ func New(repository store.Repository, config Config) (*Server, error) {
 	server.mux.HandleFunc("GET /v1/device/habits/heatmap", server.deviceHabitHeatmap)
 	server.mux.HandleFunc("POST /v1/device/habits/{id}/tick", server.deviceTick)
 	server.mux.HandleFunc("POST /v1/device/habits/{id}/untick", server.deviceUntick)
+	server.mux.HandleFunc("POST /v1/device/release-check", server.releaseCheck)
 	server.mux.HandleFunc("GET /v1/earn/today", server.earnTodayHandler)
 	server.mux.HandleFunc("GET /v1/earn/day/{day}", server.earnDay)
 	server.mux.HandleFunc("GET /v1/goals", server.goals)
@@ -575,4 +580,18 @@ func writeJSON(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 	_ = json.NewEncoder(writer).Encode(value)
+}
+
+// releaseCheck starts this machine's update when a paired device (or the
+// owner) asks: the update still installs only signed releases.
+func (s *Server) releaseCheck(writer http.ResponseWriter, request *http.Request) {
+	if !s.deviceOrOwner(writer, request) {
+		return
+	}
+	if s.config.ReleaseCheck == nil {
+		writeError(writer, http.StatusNotImplemented, "no_updater", "this server does not update itself")
+		return
+	}
+	s.config.ReleaseCheck()
+	writeJSON(writer, http.StatusAccepted, map[string]string{"status": "started"})
 }

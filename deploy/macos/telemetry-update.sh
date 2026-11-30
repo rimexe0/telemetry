@@ -106,6 +106,13 @@ if ! cmp -s telemetry-update-macos.sh "$self" && zsh -n telemetry-update-macos.s
   exec /bin/zsh "$self"
 fi
 log "installing $(cat release.txt)"
+# Ask the server to install the release too, so it has the new version
+# before this Mac's new app talks to it (owner 2026-11-30). The running
+# collector sends it with this Mac's device login; without it the server
+# finds the release at its own next check.
+curl -fsS -m 10 -X POST -H "Content-Type: application/json" -d '{}' \
+  http://127.0.0.1:5600/api/telemetry/device/release-check >/dev/null 2>&1 \
+  && log "asked the server to update" || true
 
 rm -rf new && mkdir new
 ditto -x -k telemetry-desktop-macos.zip new

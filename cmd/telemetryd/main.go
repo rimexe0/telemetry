@@ -186,6 +186,7 @@ func main() {
 		PanelToken:          *panelToken,
 		PanelSessionSecret:  *panelSecret,
 		PanelCookieSecure:   *panelCookieSecure,
+		ReleaseCheck:        releaseCheck(os.Getenv),
 	}
 	if signInSettings != nil {
 		serverConfig.PanelTokenEnabled = signInSettings.PanelTokenEnabled
@@ -300,9 +301,8 @@ func main() {
 		// sealed to this key and only passes on device paths.
 		key := relayKey
 		relayServer := &http.Server{
-			Addr: *relayListen,
-			Handler: &sealed.Relay{Key: key, Next: handler, MaxBytes: 24 << 20, Window: 5 * time.Minute, PerMinute: 600, Browsers: relayBrowsers(publicURL), Reached: learnRelay(devices),
-				ReleaseCheck: releaseCheck(os.Getenv)},
+			Addr:              *relayListen,
+			Handler:           &sealed.Relay{Key: key, Next: handler, MaxBytes: 24 << 20, Window: 5 * time.Minute, PerMinute: 600, Browsers: relayBrowsers(publicURL), Reached: learnRelay(devices)},
 			ReadHeaderTimeout: 10 * time.Second,
 		}
 		go func() {
