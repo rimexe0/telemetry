@@ -265,6 +265,7 @@ fun TodayScreen(
             }
         }
     }
+    UpdateRow()
 }
 
 /** One habit's last seven days across the row, today outlined; the weekday letters under the last. */

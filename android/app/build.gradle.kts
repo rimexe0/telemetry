@@ -14,6 +14,10 @@ val localProperties = Properties().also { properties ->
 val commitCount: Int = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
     .standardOutput.asText.get().trim().toInt()
 fun setting(name: String): String? = (project.findProperty(name) ?: localProperties.getProperty(name))?.toString()
+// The release this build is ("r97"): the release workflow's TAG, or -PreleaseTag.
+// Other builds have none, so they never say an update is ready.
+val releaseTag: String = (setting("releaseTag") ?: providers.environmentVariable("TAG").orNull)
+    ?.trim()?.takeIf { Regex("r\\d+").matches(it) } ?: ""
 
 android {
     namespace = "cyou.rime.telemetry.collector"
@@ -34,6 +38,7 @@ android {
         // over the last one.
         versionCode = commitCount
         versionName = "0.1.$commitCount"
+        buildConfigField("String", "RELEASE_TAG", "\"$releaseTag\"")
         val telemetryServerUrl = setting("telemetryServerUrl")
             ?.trim()
             ?.trimEnd('/')
