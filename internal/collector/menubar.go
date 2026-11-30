@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -16,11 +17,25 @@ import (
 // cached /v1/device/now answer here, so it keeps following the timeline
 // offline, and makes its earn calls through the collector.
 
-// earnPaths are the server calls the menu bar app may make, by method.
+// earnPaths are the server calls the menu bar app may make with this
+// computer's device credential, by method: tasks, sessions, plans, goals
+// and the device's habit routes.
 var earnPaths = map[string]*regexp.Regexp{
-	http.MethodGet:  regexp.MustCompile(`^earn/(today|day/\d{4}-\d{2}-\d{2}|plan/\d{4}-\d{2}-\d{2}|sessions)$`),
-	http.MethodPost: regexp.MustCompile(`^(earn/(sessions|sessions/\d+/(stop|answer|backdate)|break/urgent|recovery)|tasks/\d+/(done|undone))$`),
-	http.MethodPut:  regexp.MustCompile(`^earn/plan/\d{4}-\d{2}-\d{2}$`),
+	http.MethodGet:   regexp.MustCompile(`^(earn/(today|day/\d{4}-\d{2}-\d{2}|plan/\d{4}-\d{2}-\d{2}|sessions)|goals|tasks|device/day|device/habits/heatmap)$`),
+	http.MethodPost:  regexp.MustCompile(`^(earn/(sessions|sessions/\d+/(stop|answer|backdate)|break/urgent|recovery)|tasks/\d+/(done|undone)|goals|tasks)$`),
+	http.MethodPatch: regexp.MustCompile(`^(goals|tasks)/\d+$`),
+	http.MethodPut:   regexp.MustCompile(`^earn/plan/\d{4}-\d{2}-\d{2}$`),
+}
+
+// ownerPaths are the owner's routes the app's main window reads and
+// changes, as the phone does: with the panel session this computer trades
+// its device credential for (POST /v1/device/panel-session). A fixed list.
+var ownerPaths = map[string]*regexp.Regexp{
+	http.MethodGet:    regexp.MustCompile(`^(activity/(summary|days)|policy/config|lock|activity-labels|habits|devices)$`),
+	http.MethodPost:   regexp.MustCompile(`^(habits|habits/\d+/(tick|untick)|activity-label-proposals/\d+/(accept|reject))$`),
+	http.MethodPatch:  regexp.MustCompile(`^habits/\d+$`),
+	http.MethodPut:    regexp.MustCompile(`^(policy/config|lock)$`),
+	http.MethodDelete: regexp.MustCompile(`^activity-labels/\d+$`),
 }
 
 // Now returns the last /v1/device/now answer as the server sent it, cached
@@ -39,9 +54,12 @@ func (b *Blocker) Now() ([]byte, time.Time) {
 // once.
 func (b *Blocker) EarnCall(ctx context.Context, method, path string, body []byte) (int, []byte) {
 	route, query, _ := strings.Cut(path, "?")
-	pattern := earnPaths[method]
-	if pattern == nil || !pattern.MatchString(route) {
-		return http.StatusNotFound, errorBody("not_found", "Not a call the menu bar can make.")
+	owner := false
+	if pattern := earnPaths[method]; pattern == nil || !pattern.MatchString(route) {
+		if pattern := ownerPaths[method]; pattern == nil || !pattern.MatchString(route) {
+			return http.StatusNotFound, errorBody("not_found", "Not a call the menu bar can make.")
+		}
+		owner = true
 	}
 	if b.Credentials == nil {
 		return http.StatusServiceUnavailable, errorBody("not_paired", "This computer is not connected to Telemetry.")
@@ -59,7 +77,11 @@ func (b *Blocker) EarnCall(ctx context.Context, method, path string, body []byte
 			return http.StatusBadRequest, errorBody("invalid_body", "The request body must be JSON.")
 		}
 	}
-	status, reply, err := b.deviceRequest(ctx, method, "/v1/"+route, body)
+	request := b.deviceRequest
+	if owner {
+		request = b.ownerRequest
+	}
+	status, reply, err := request(ctx, method, "/v1/"+route, body)
 	if err != nil {
 		return http.StatusBadGateway, errorBody("unreachable", "The Telemetry server can't be reached right now, so this can't be done.")
 	}
@@ -72,6 +94,64 @@ func (b *Blocker) EarnCall(ctx context.Context, method, path string, body []byte
 		}
 	}
 	return status, reply
+}
+
+// ownerSession is the panel session traded for this computer's device
+// credential, kept in memory and traded again an hour before it ends or
+// when the server stops taking it.
+type ownerSession struct {
+	cookie string
+	until  time.Time
+}
+
+// ownerRequest makes one request to an owner route with the panel session,
+// trading for one first when there is none. A 401 trades once more.
+func (b *Blocker) ownerRequest(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	for attempt := 0; ; attempt++ {
+		cookie, err := b.ownerCookie(ctx)
+		if err != nil {
+			return 0, nil, err
+		}
+		status, reply, err := b.send(ctx, method, path, body, map[string]string{"Cookie": cookie})
+		if err != nil || status != http.StatusUnauthorized || attempt > 0 {
+			return status, reply, err
+		}
+		b.mu.Lock()
+		if b.owner.cookie == cookie {
+			b.owner = ownerSession{}
+		}
+		b.mu.Unlock()
+	}
+}
+
+func (b *Blocker) ownerCookie(ctx context.Context) (string, error) {
+	b.mu.Lock()
+	kept := b.owner
+	b.mu.Unlock()
+	if kept.cookie != "" && time.Now().Before(kept.until.Add(-time.Hour)) {
+		return kept.cookie, nil
+	}
+	status, reply, err := b.deviceRequest(ctx, http.MethodPost, "/v1/device/panel-session", []byte("{}"))
+	if err != nil {
+		return "", err
+	}
+	var traded struct {
+		Cookie    string    `json:"cookie"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if status != http.StatusOK || json.Unmarshal(reply, &traded) != nil || traded.Cookie == "" {
+		if kept.cookie != "" && time.Now().Before(kept.until) {
+			return kept.cookie, nil
+		}
+		return "", fmt.Errorf("the server gave no session (%d)", status)
+	}
+	if traded.ExpiresAt.IsZero() {
+		traded.ExpiresAt = time.Now().Add(2 * time.Hour)
+	}
+	b.mu.Lock()
+	b.owner = ownerSession{cookie: traded.Cookie, until: traded.ExpiresAt}
+	b.mu.Unlock()
+	return traded.Cookie, nil
 }
 
 // seenSpan is how far back the collector keeps what was in front, for

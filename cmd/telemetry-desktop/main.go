@@ -240,6 +240,9 @@ func buildModules(names, listen, t3Dir, t3Token, t3MCPToken, extensionDir, notic
 		api.FirefoxPackage = func() string { return extensionDir + ".xpi" }
 		// The menu bar app in the same bundle reads and acts through these.
 		api.Now, api.Earn = blocker.Now, blocker.EarnCall
+		api.Extensions = func() any {
+			return map[string]any{"folder": extensionDir, "xpi": "/api/telemetry/extension.xpi", "browsers": blocker.ExtensionsSeen()}
+		}
 		api.Backdate = func() any {
 			if hint := blocker.Backdate(time.Now()); hint != nil {
 				return hint

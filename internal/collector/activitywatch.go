@@ -42,6 +42,8 @@ type ActivityWatchAPI struct {
 	Prompt       func() any
 	AnswerPrompt func(id int64, choice int) bool
 	Backdate     func() any
+	// Extensions serves the app's browser extension setup step.
+	Extensions func() any
 }
 
 func (*ActivityWatchAPI) Name() string { return "activitywatch-api" }
@@ -61,7 +63,7 @@ func (a *ActivityWatchAPI) Run(ctx context.Context, host Host) error {
 	server := &http.Server{
 		Handler: awserver.Handler{Store: host.Store, Hostname: host.Hostname, Version: a.Version, Site: a.Site, TrimFailed: a.TrimFailed, Status: a.Browser, CheckIn: a.CheckIn, Tabs: a.Tabs, Changes: a.Changes, ExtensionVersion: a.ExtensionVersion, ExtensionPackage: a.ExtensionPackage,
 			FirefoxPackage: a.FirefoxPackage, Budget: a.Budget, Device: a.Device,
-			Now: a.Now, Earn: a.Earn, Prompt: a.Prompt, AnswerPrompt: a.AnswerPrompt, Backdate: a.Backdate},
+			Now: a.Now, Earn: a.Earn, Prompt: a.Prompt, AnswerPrompt: a.AnswerPrompt, Backdate: a.Backdate, Extensions: a.Extensions},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 	}
