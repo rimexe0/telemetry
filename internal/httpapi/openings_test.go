@@ -46,7 +46,7 @@ func TestMorningCodeIsMadeOnlyWhileOpenAndItsScanOpensTheMorning(t *testing.T) {
 		t.Skip("the test's morning hold ends at 23:59")
 	}
 	morning := policy.MorningRule{Enabled: true, From: "00:00", Until: "23:59", LockAll: true}
-	config := policy.Config{Timezone: "Europe/Istanbul", Morning: morning}
+	config := policy.Config{Timezone: "Europe/Istanbul", Blocking: true, Morning: morning}
 	repository := &fakeRepository{policies: []store.PolicyVersion{{ID: 1, Config: config}}}
 	server := ownerTestServer(t, repository)
 	call := func(method, target string) *httptest.ResponseRecorder {

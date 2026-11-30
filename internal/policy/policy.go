@@ -117,6 +117,11 @@ type Config struct {
 	// BudgetSince is when the budget was last switched on. Days before it
 	// are never charged, so switching it on brings no debt or penalty.
 	BudgetSince *time.Time `json:"budget_since,omitempty"`
+	// Blocking turns enforcement on. Off (the default) is basic mode:
+	// devices only track, and every decision is worked out as before but
+	// closes, hides and locks nothing (owner 2026-11-30: blocking comes back
+	// slowly once the flow fits). All the blocking rules are kept as they are.
+	Blocking bool `json:"blocking,omitempty"`
 	// Earn replaces the budget, doors, the emergency unlock and the old
 	// planning while enabled (owner decision 2026-11-29).
 	Earn         Earn   `json:"earn,omitempty"`
@@ -428,6 +433,29 @@ func (f Facts) Validate() error {
 // the schedule give, with the owner's current openings lifted from it.
 func Evaluate(config Config, version int64, facts Facts, at time.Time) Decision {
 	return withGrayscale(config, withExtension(config, evaluateOpened(config, version, facts, at), at), at)
+}
+
+// ObserveOnly is basic mode, applied where decisions are sent to devices.
+// With blocking off the decision keeps its mode, so the panel can still say
+// what the rules would do, but nothing is closed, hidden, locked or turned
+// grey and no extension is required.
+// A break's rest screen stays: it is only shown while earning is on, which
+// the owner switches on themselves.
+func ObserveOnly(config Config, decision Decision) Decision {
+	if config.Blocking {
+		return decision
+	}
+	decision.BlockAll, decision.LockScreen, decision.Grayscale = false, false, false
+	decision.RequireExtensionSeconds = 0
+	decision.BlockedGroups = []string{}
+	decision.Blocked = emptyTargets()
+	decision.OpenAddresses = nil
+	if !decision.Rest {
+		// The rules' own reason says what is closed; here nothing is.
+		decision.Reason = "Basic mode: tracking only. Nothing is blocked."
+	}
+	decision.Basis = append(decision.Basis, "basic_mode")
+	return decision
 }
 
 func evaluateOpened(config Config, version int64, facts Facts, at time.Time) Decision {
@@ -877,5 +905,18 @@ func uniqueSorted(values []string) []string {
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// ObserveTimeline is ObserveOnly for every segment of a timeline.
+func ObserveTimeline(config Config, segments []Segment) []Segment {
+	if config.Blocking {
+		return segments
+	}
+	out := make([]Segment, len(segments))
+	for i, segment := range segments {
+		segment.Decision = ObserveOnly(config, segment.Decision)
+		out[i] = segment
+	}
 	return out
 }

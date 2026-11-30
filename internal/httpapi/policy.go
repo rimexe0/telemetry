@@ -77,7 +77,7 @@ func (s *Server) policyCurrent(writer http.ResponseWriter, request *http.Request
 		writeError(writer, http.StatusServiceUnavailable, "store_unavailable", err.Error())
 		return
 	}
-	writeJSON(writer, http.StatusOK, map[string]any{"decision": policy.Evaluate(config, version, facts, at), "configured": version > 0})
+	writeJSON(writer, http.StatusOK, map[string]any{"decision": policy.ObserveOnly(config, policy.Evaluate(config, version, facts, at)), "configured": version > 0, "blocking": config.Blocking})
 }
 
 func (s *Server) policyTimeline(writer http.ResponseWriter, request *http.Request) {
@@ -103,7 +103,7 @@ func (s *Server) policyTimeline(writer http.ResponseWriter, request *http.Reques
 	}
 	writeJSON(writer, http.StatusOK, map[string]any{
 		"generated_at": time.Now().UTC(), "policy_version": version, "configured": version > 0,
-		"segments": policy.Timeline(config, version, facts, from, to),
+		"segments": policy.ObserveTimeline(config, policy.Timeline(config, version, facts, from, to)),
 		"note":     "Assumes current execution state persists; fetch again when state changes.",
 	})
 }

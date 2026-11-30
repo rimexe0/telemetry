@@ -2,8 +2,9 @@
 # Installs Telemetry on this Mac from the newest signed release, and can be run
 # again at any time; what is already set up stays. After it, the updater keeps
 # everything current. It asks for what only you can give: the server's address
-# the first time, approving this Mac in the panel, and your password once for
-# the system watcher. Then come the permissions.
+# the first time and approving this Mac in the panel. Then come the
+# permissions. It asks for no password: the system watcher, which needs one,
+# is installed only with TELEMETRY_STRICT=1 (owner request 2026-11-30).
 #
 #   curl -fsSL https://github.com/rimexe0/telemetry/releases/latest/download/install-mac.sh | zsh
 set -euo pipefail
@@ -173,8 +174,17 @@ for label in com.rime.telemetry.desktop com.rime.telemetry.guard com.rime.teleme
 done
 print -- "$tag" > "$root/.release"
 
-say "Installing the system watcher (asks for your password)"
-sudo zsh jobs/install-watchdog.sh
+if [[ -n "${TELEMETRY_STRICT:-}" ]]; then
+  say "Installing the system watcher (asks for your password)"
+  sudo zsh jobs/install-watchdog.sh
+  firefox_note="LibreWolf (and Firefox, with a signed release) install
+   it by the policy the system watcher just wrote, or the MDM profile, at
+   their next start, in private windows too."
+else
+  firefox_note="In LibreWolf or Firefox, add it from Telemetry Desktop's
+   Settings. For an extension that can't be removed, run this again with
+   TELEMETRY_STRICT=1 (asks for your password)."
+fi
 
 say "What is left is yours to grant"
 "$collector" permissions || true
@@ -185,9 +195,7 @@ print -- "
    extension from Telemetry's External Extensions file and ask once whether
    to turn it on; say yes. Telemetry keeps it updated. Remove a copy you
    loaded unpacked earlier, or it covers pages twice. In its Details, turn on
-   Allow in Incognito. LibreWolf (and Firefox, with a signed release) install
-   it by the policy the system watcher just wrote, or the MDM profile, at
-   their next start, in private windows too.
+   Allow in Incognito. $firefox_note
 3. Phone: install the app from
    https://github.com/$repo/releases/latest/download/telemetry-phone.apk
    and enter this server's address in it; or, with the phone connected by USB

@@ -269,7 +269,7 @@ func (s *Server) morning(writer http.ResponseWriter, request *http.Request) {
 	if config.MorningNext != nil && !policy.Started(config.Timezone, config.MorningNextFrom, now) {
 		response.Next, response.NextFrom = config.MorningNext, config.MorningNextFrom
 	}
-	response.Holding = policy.Evaluate(config, version, facts, now).Mode == policy.ModeMorning
+	response.Holding = config.Blocking && policy.Evaluate(config, version, facts, now).Mode == policy.ModeMorning
 	if response.CodeMade, err = s.repository.MorningCodeMade(ctx); err != nil {
 		writeError(writer, http.StatusServiceUnavailable, "store_unavailable", err.Error())
 		return
@@ -292,7 +292,7 @@ func (s *Server) newMorningCode(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusServiceUnavailable, "store_unavailable", err.Error())
 		return
 	}
-	if policy.Evaluate(config, version, facts, now).Mode == policy.ModeMorning {
+	if config.Blocking && policy.Evaluate(config, version, facts, now).Mode == policy.ModeMorning {
 		writeError(writer, http.StatusConflict, "morning_holding", "a new code can be made once the morning is open")
 		return
 	}

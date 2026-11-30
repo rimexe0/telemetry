@@ -199,10 +199,11 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	if task == nil && tracking.State == activity.KindTask {
 		task = &deviceTask{Title: tracking.Task, State: "active"}
 	}
-	decision := policy.Evaluate(config, version, facts, now)
+	// Basic mode (blocking off) is applied to everything a device follows.
+	decision := policy.ObserveOnly(config, policy.Evaluate(config, version, facts, now))
 	// Start in the past so a device whose clock runs slightly behind still
 	// finds a segment covering its own "now".
-	timeline := policy.Timeline(config, version, facts, now.Add(-10*time.Minute), now.Add(deviceTimeline))
+	timeline := policy.ObserveTimeline(config, policy.Timeline(config, version, facts, now.Add(-10*time.Minute), now.Add(deviceTimeline)))
 	step("timeline")
 	budgetResult, err := s.budgetNow(ctx, config, version, now)
 	if err != nil {
@@ -227,8 +228,8 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	printDecision, printTimeline := decision, timeline
 	if facts.Door != nil || facts.Budget != nil {
 		steady := steadyFacts(facts, now)
-		printDecision = policy.Evaluate(config, version, steady, now)
-		printTimeline = policy.Timeline(config, version, steady, now.Add(-10*time.Minute), now.Add(deviceTimeline))
+		printDecision = policy.ObserveOnly(config, policy.Evaluate(config, version, steady, now))
+		printTimeline = policy.ObserveTimeline(config, policy.Timeline(config, version, steady, now.Add(-10*time.Minute), now.Add(deviceTimeline)))
 	}
 	body := map[string]any{
 		"fingerprint":  nowFingerprint(printDecision, printTimeline, task, facts.PlanExists, openFollowUps, budgetPrint(budgetResult.State), earnPart),
