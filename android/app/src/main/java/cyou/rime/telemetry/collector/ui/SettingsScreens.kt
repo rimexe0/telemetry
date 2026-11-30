@@ -157,14 +157,17 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.r
         Group("Look")
         LookCard()
         Group("System")
+        val update = updateReady()
         Rows(
-            listOf(
+            listOfNotNull(
+                update?.let { tag -> Triple("Update ready: $tag", "") { cyou.rime.telemetry.collector.AppUpdate.open(context, tag) } },
+            ) + listOf(
                 Triple(SettingsPage.DEVICES.title, SettingsRules.devicesValue(data.devices.value)) { data.open(SettingsPage.DEVICES) },
                 Triple(SettingsPage.SOURCES.title, SettingsRules.sourcesValue(data.collection.value)) { data.open(SettingsPage.SOURCES) },
                 Triple("What Telemetry does", "") { links.welcome() },
                 Triple("Run setup again", "") { links.setup() },
             ),
-            waiting = listOf(waiting(data.devices), waiting(data.collection)),
+            waiting = listOfNotNull(false.takeIf { update != null }, waiting(data.devices), waiting(data.collection)),
         )
     }
 }

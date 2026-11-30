@@ -44,6 +44,9 @@ object CollectionRuntime {
                     preferences(context).edit().putString("latest_summary", message).apply()
                     CollectionCycle(300_000L, message)
                 }
+            }.also {
+                // Whether a newer release is out, every few hours, outside the lock.
+                AppUpdate.check(context.applicationContext, AppUpdate.BACKGROUND_EVERY)
             }
         }
 

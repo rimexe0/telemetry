@@ -224,6 +224,8 @@ class MainActivity : ComponentActivity() {
 
     /** Pairing, the strip, the waiting ticks, and fresh answers to save. */
     private suspend fun check() {
+        // Whether a newer release is out, on its own so it never holds anything up.
+        lifecycleScope.launch(Dispatchers.IO) { AppUpdate.check(applicationContext, AppUpdate.OPEN_EVERY) }
         val config = DeliveryConfig(this)
         if (config.token() == null) {
             paired = false
@@ -538,7 +540,7 @@ class MainActivity : ComponentActivity() {
      * welcome and setup as it looks, debug_look=panel|you and
      * debug_mode=light|dark|system set the look, debug_place opens a place,
      * debug_page a Settings page, debug_tasks the tasks, debug_break the break
- * screen.
+ * screen, debug_update=r98 shows that release as ready (blank: as really seen).
      */
     private fun debugOpen(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
@@ -551,6 +553,7 @@ class MainActivity : ComponentActivity() {
             place = Place.SETTINGS
             settings.open(SettingsPage.entries.firstOrNull { it.name == name })
         }
+        if (intent.hasExtra("debug_update")) AppUpdate.debugFake(this, intent.getStringExtra("debug_update"))
         if (intent.hasExtra("debug_tasks")) tasksOpen = intent.getBooleanExtra("debug_tasks", false)
         when (intent.getStringExtra("debug_plan")) {
             "morning" -> startActivity(PlanActivity.today(this))
