@@ -42,8 +42,10 @@ type Relay struct {
 	now     func() time.Time
 }
 
-// Paths a device may reach through the relay.
-var allowed = []string{"/v1/ingest/batches", "/v1/device/"}
+// Paths a device may reach through the relay. Goals, tasks and the earn
+// day accept the paired device's own credential, as the device paths do
+// (2026-11-30: the phone's goals and tasks were answered 404 here).
+var allowed = []string{"/v1/ingest/batches", "/v1/device/", "/v1/earn/", "/v1/goals", "/v1/goals/", "/v1/tasks", "/v1/tasks/"}
 
 // deviceSessionCookie is the panel session a paired device trades its token
 // for at /v1/device/panel-session.
