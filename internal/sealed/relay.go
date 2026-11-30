@@ -35,12 +35,6 @@ type Relay struct {
 	// Reached, when set, is told the host a device's sealed request came
 	// in on: the relay's public address as devices know it.
 	Reached func(host string)
-	// ReleaseCheck, when set, is called for an unsealed POST to
-	// /release-check: the release job's "a new release is out" signal. It
-	// carries nothing and only makes the server look for a release now; the
-	// update itself still checks the release signature, so it is safe to
-	// leave open. It is rate limited like any other request.
-	ReleaseCheck func()
 
 	mu      sync.Mutex
 	seen    map[string]time.Time
@@ -79,7 +73,7 @@ func (r *Relay) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.Redirect(writer, request, r.Browsers, http.StatusFound)
 		return
 	}
-	if request.Method != http.MethodPost || (request.URL.Path != "/" && (request.URL.Path != "/release-check" || r.ReleaseCheck == nil)) {
+	if request.Method != http.MethodPost || request.URL.Path != "/" {
 		http.NotFound(writer, request)
 		return
 	}
@@ -91,11 +85,6 @@ func (r *Relay) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	if !r.allow(address, now) {
 		http.Error(writer, "too many requests", http.StatusTooManyRequests)
-		return
-	}
-	if request.URL.Path == "/release-check" {
-		r.ReleaseCheck()
-		writer.WriteHeader(http.StatusAccepted)
 		return
 	}
 	message, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, r.MaxBytes))

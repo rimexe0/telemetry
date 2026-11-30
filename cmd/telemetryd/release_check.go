@@ -13,9 +13,9 @@ import (
 // starts.
 const releaseCheckGap = 30 * time.Second
 
-// releaseCheck is what the release job's "a new release is out" signal runs
-// (owner 2026-11-30: install a release at once instead of at the next
-// ten-minute check). TELEMETRY_RELEASE_CHECK_COMMAND names the commands, one
+// releaseCheck is what a paired device's "update now" asks for (owner
+// 2026-11-30: when the owner installs an update on a device, the server gets
+// it first instead of at its next ten-minute check). TELEMETRY_RELEASE_CHECK_COMMAND names the commands, one
 // per line; under systemd the default starts this machine's update units.
 // The updater checks the release signature itself, so the signal can't
 // install anything that isn't a signed release.

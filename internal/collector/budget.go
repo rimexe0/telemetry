@@ -148,7 +148,7 @@ func bedtimeUntil(timeline []policy.Segment, now time.Time) (time.Time, bool) {
 
 // devicePaths are the server calls the extension may make through the
 // collector: the door, Back, cancelling a waiting door and habit ticks.
-var devicePaths = regexp.MustCompile(`^(door|door/back|door/[0-9]+/cancel|habits/[0-9]+/(tick|untick))$`)
+var devicePaths = regexp.MustCompile(`^(door|door/back|door/[0-9]+/cancel|habits/[0-9]+/(tick|untick)|release-check)$`)
 
 // DeviceCall makes one of the extension's budget calls to the server with
 // this computer's credentials, so the extension never holds them. It
