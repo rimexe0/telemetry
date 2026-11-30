@@ -257,3 +257,24 @@ func TestRelayCarriesThePanelOnlyWithADevicePanelSession(t *testing.T) {
 		t.Fatal("refused requests reached the server")
 	}
 }
+
+func TestRelayReleaseCheckOnlyWhenSet(t *testing.T) {
+	calls := 0
+	relay := &Relay{PerMinute: 10, ReleaseCheck: func() { calls++ }}
+	response := httptest.NewRecorder()
+	relay.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/release-check", nil))
+	if response.Code != http.StatusAccepted || calls != 1 {
+		t.Fatalf("release check = %d, calls %d", response.Code, calls)
+	}
+	response = httptest.NewRecorder()
+	relay.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/release-check", nil))
+	if response.Code != http.StatusNotFound || calls != 1 {
+		t.Fatalf("a GET is not the signal: %d", response.Code)
+	}
+	off := &Relay{PerMinute: 10}
+	response = httptest.NewRecorder()
+	off.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/release-check", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("without ReleaseCheck the path is closed: %d", response.Code)
+	}
+}

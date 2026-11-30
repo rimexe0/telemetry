@@ -219,3 +219,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes "$(git log -1 --format=%s)"
+      - name: Tell the server a release is out
+        # The server's public relay address (a secret so it stays out of the
+        # logs). The server then installs the release at once instead of at
+        # its next ten-minute check; the updater still checks the signature.
+        env:
+          RELEASE_SIGNAL_URL: ${{ secrets.RELEASE_SIGNAL_URL }}
+        run: |
+          if [ -n "$RELEASE_SIGNAL_URL" ]; then
+            curl -fsS -m 20 -X POST "${RELEASE_SIGNAL_URL%/}/release-check" -o /dev/null -w "signal: %{http_code}\n" || echo "signal: not delivered; the server finds the release at its next check"
+          fi
