@@ -151,6 +151,13 @@ func TestRelayCarriesPairingStartAndPollOnly(t *testing.T) {
 		"/v1/pairing/sessions/":               false,
 		"/v1/devices":                         false,
 		"/v1/device/now":                      true,
+		"/v1/goals":                           true,
+		"/v1/goals/3":                         true,
+		"/v1/tasks/3/done":                    true,
+		"/v1/earn/sessions":                   true,
+		"/v1/earn/today":                      true,
+		"/v1/goalsx":                          false,
+		"/v1/policy/config":                   false,
 		"/v1/pairing/sessions/../../v1/plans": false,
 	} {
 		if got := reachable(path); got != want {
