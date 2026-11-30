@@ -34,6 +34,9 @@ final class AppModel: ObservableObject {
     lazy var windDown = WindDownPanel(model: self)
     lazy var effects = SessionEffects()
     lazy var windows = Windows(model: self)
+    /// The main window's data and where it is.
+    lazy var store = DataStore(model: self)
+    let navigation = Navigation()
     lazy var morning = MorningController(model: self)
 
     private var ticker: Timer?
@@ -172,29 +175,6 @@ final class AppModel: ObservableObject {
     func answerPrompt(_ prompt: PendingPrompt, choice: Int) {
         self.prompt = nil
         Task { await backend.answer(prompt: prompt.id, choice: choice) }
-    }
-
-    func loadPlan(_ day: String) async -> DayPlan? {
-        let (status, data) = await backend.call("GET", "earn/plan/\(day)", body: nil)
-        if (200..<300).contains(status), let plan = try? JSON.decoder.decode(DayPlan.self, from: data), !plan.items.isEmpty {
-            return plan
-        }
-        // Without the plan's answer, today's tasks at their targets.
-        guard day == earn?.day, !tasks.isEmpty else { return nil }
-        return DayPlan(day: day, dead: earn?.dead ?? false, confirmed: earn?.confirmed,
-                       items: tasks.map { PlanItem(taskId: $0.id, title: $0.title, minutes: $0.target ?? 30) })
-    }
-
-    func savePlan(_ plan: DayPlan, day: String, confirm: Bool) async -> Bool {
-        guard let body = try? JSON.encoder.encode(PlanSave(plan: plan, confirm: confirm)),
-              let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return false }
-        return await send("PUT", "earn/plan/\(day)", fields)
-    }
-
-    func loadDay(_ day: String) async -> [String: JSONValue]? {
-        let (status, data) = await backend.call("GET", "earn/day/\(day)", body: nil)
-        guard (200..<300).contains(status) else { return nil }
-        return try? JSON.decoder.decode([String: JSONValue].self, from: data)
     }
 
     func copyLogsNow() {
