@@ -116,6 +116,12 @@ type SiteDecision struct {
 
 func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	origin := request.Header.Get("Origin")
+	// The app's server calls carry the owner's data and settings: only the
+	// app, which sends no Origin, may make them; no web page or extension.
+	if origin != "" && (strings.HasPrefix(request.URL.Path, "/api/telemetry/v1/") || request.URL.Path == "/api/telemetry/extensions") {
+		writeError(writer, http.StatusForbidden, "origin not allowed")
+		return
+	}
 	if origin != "" {
 		// Web pages must not be able to write activity; browser extensions may.
 		if !extensionOrigin(origin) {

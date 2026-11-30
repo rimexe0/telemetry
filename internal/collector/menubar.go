@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -82,6 +83,12 @@ func (b *Blocker) EarnCall(ctx context.Context, method, path string, body []byte
 		request = b.ownerRequest
 	}
 	status, reply, err := request(ctx, method, "/v1/"+route, body)
+	var refused sessionRefused
+	if errors.As(err, &refused) {
+		// Reached, but the server gave this computer no session: not worth
+		// sending again.
+		return http.StatusForbidden, errorBody("no_session", "The server doesn't let this computer change your settings.")
+	}
 	if err != nil {
 		return http.StatusBadGateway, errorBody("unreachable", "The Telemetry server can't be reached right now, so this can't be done.")
 	}
@@ -102,6 +109,13 @@ func (b *Blocker) EarnCall(ctx context.Context, method, path string, body []byte
 type ownerSession struct {
 	cookie string
 	until  time.Time
+}
+
+// sessionRefused is a server that answered the trade without a session.
+type sessionRefused struct{ status int }
+
+func (e sessionRefused) Error() string {
+	return fmt.Sprintf("the server gave no session (%d)", e.status)
 }
 
 // ownerRequest makes one request to an owner route with the panel session,
@@ -143,7 +157,7 @@ func (b *Blocker) ownerCookie(ctx context.Context) (string, error) {
 		if kept.cookie != "" && time.Now().Before(kept.until) {
 			return kept.cookie, nil
 		}
-		return "", fmt.Errorf("the server gave no session (%d)", status)
+		return "", sessionRefused{status}
 	}
 	if traded.ExpiresAt.IsZero() {
 		traded.ExpiresAt = time.Now().Add(2 * time.Hour)

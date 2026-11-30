@@ -25,7 +25,8 @@ func TestTheMenuBarReadsTheCachedAnswerAndActsThroughTheCollector(t *testing.T) 
 			answered = append(answered, strings.Repeat("x", int(id))+string(rune('0'+choice)))
 			return id == 7
 		},
-		Backdate: func() any { return nil },
+		Backdate:   func() any { return nil },
+		Extensions: func() any { return map[string]any{"folder": "/x/extension", "browsers": []any{}} },
 	})
 	defer server.Close()
 	request := func(method, path, origin, body string) (int, string) {
@@ -54,6 +55,16 @@ func TestTheMenuBarReadsTheCachedAnswerAndActsThroughTheCollector(t *testing.T) 
 	// A web page cannot start sessions or end a break.
 	if status, _ := request(http.MethodPost, "/api/telemetry/v1/earn/break/urgent", "https://example.com", ""); status != http.StatusForbidden {
 		t.Fatalf("web page got %d", status)
+	}
+	// Nor can an extension read or change the owner's routes.
+	if status, _ := request(http.MethodGet, "/api/telemetry/v1/activity/summary", "chrome-extension://abc", ""); status != http.StatusForbidden {
+		t.Fatalf("extension got %d", status)
+	}
+	if status, body := request(http.MethodGet, "/api/telemetry/extensions", "", ""); status != http.StatusOK || !strings.Contains(body, `"folder":"/x/extension"`) {
+		t.Fatalf("extensions %d: %s", status, body)
+	}
+	if status, _ := request(http.MethodGet, "/api/telemetry/extensions", "moz-extension://abc", ""); status != http.StatusForbidden {
+		t.Fatalf("extensions from an extension %d", status)
 	}
 	if strings.Join(calls, "|") != `POST earn/sessions {"kind":"work"}|GET earn/sessions?from=a ` {
 		t.Fatalf("calls %q", calls)
