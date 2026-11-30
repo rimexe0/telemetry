@@ -137,3 +137,74 @@ func TestBackdateNeedsWorkUpToTheStart(t *testing.T) {
 		t.Fatalf("work that stopped five minutes before the start was offered from %v", since)
 	}
 }
+
+func TestOwnerRoutesGoWithThePanelSessionTradedForThisComputer(t *testing.T) {
+	var mu sync.Mutex
+	seen := []string{}
+	trades := 0
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if request.URL.Path == "/v1/device/panel-session" {
+			if request.Header.Get("Authorization") != "Bearer s" {
+				writer.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			trades++
+			writer.Write([]byte(`{"cookie":"telemetry_device_session=c` + string(rune('0'+trades)) + `","expires_at":"` + time.Now().Add(24*time.Hour).Format(time.RFC3339) + `"}`))
+			return
+		}
+		if request.URL.Path == "/v1/device/now" {
+			writer.Write([]byte(`{"timeline":[]}`))
+			return
+		}
+		cookie := request.Header.Get("Cookie")
+		seen = append(seen, request.Method+" "+request.URL.RequestURI()+" "+cookie)
+		// The first session stops being taken after the first call.
+		if cookie == "telemetry_device_session=c1" && len(seen) > 1 {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if cookie == "" || request.Header.Get("Authorization") != "" {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		writer.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	q, _ := queue.Open(filepath.Join(t.TempDir(), "q.sqlite3"))
+	defer q.Close()
+	host := Host{Queue: q, DeviceID: "mac"}
+	blocker := &Blocker{Credentials: &Credentials{BaseURL: server.URL, DeviceID: "mac", Secret: "s"}, HTTP: server.Client(), host: &host}
+	ctx := context.Background()
+
+	for _, call := range []struct{ method, path string }{
+		{http.MethodGet, "activity/summary?date=2026-11-30"},
+		{http.MethodPut, "policy/config"},
+		{http.MethodPost, "habits/4/tick"},
+	} {
+		if status, _ := blocker.EarnCall(ctx, call.method, call.path, []byte(`{}`)); status != http.StatusOK {
+			t.Fatalf("%s %s = %d", call.method, call.path, status)
+		}
+	}
+	for _, call := range []struct{ method, path string }{
+		{http.MethodDelete, "habits/4"}, {http.MethodPost, "policy/config"}, {http.MethodGet, "pairing/sessions"},
+		{http.MethodPost, "devices/mac/revoke"}, {http.MethodGet, "observations"}, {http.MethodPut, "lock/pin"},
+	} {
+		if status, _ := blocker.EarnCall(ctx, call.method, call.path, nil); status != http.StatusNotFound {
+			t.Fatalf("%s %s = %d, want refused", call.method, call.path, status)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		"GET /v1/activity/summary?date=2026-11-30 telemetry_device_session=c1",
+		// Refused: traded once more and sent again.
+		"PUT /v1/policy/config telemetry_device_session=c1",
+		"PUT /v1/policy/config telemetry_device_session=c2",
+		"POST /v1/habits/4/tick telemetry_device_session=c2",
+	}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") || trades != 2 {
+		t.Fatalf("trades %d, server saw:\n%s", trades, strings.Join(seen, "\n"))
+	}
+}

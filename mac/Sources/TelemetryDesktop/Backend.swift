@@ -11,6 +11,8 @@ protocol Backend: AnyObject {
     func prompt() async -> PendingPrompt?
     func answer(prompt id: Int64, choice: Int) async
     func backdate() async -> BackdateHint?
+    /// Which browsers' extensions checked in, and where it is kept.
+    func extensions() async -> ExtensionsReply?
 }
 
 /// The collector on 127.0.0.1:5600. It holds the device credentials; the
@@ -62,6 +64,8 @@ final class LocalBackend: Backend {
     }
 
     func backdate() async -> BackdateHint? { await get("backdate", as: HintReply.self)?.hint }
+
+    func extensions() async -> ExtensionsReply? { await get("extensions", as: ExtensionsReply.self) }
 }
 
 /// Demo mode: a scenario from TelemetryCore.Demo that reacts to the
@@ -93,6 +97,7 @@ final class DemoBackend: Backend {
         let now = Date()
         let minute: TimeInterval = 60
         let fields = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        if method == "GET", let data = catalog(path) { return (200, data) }
         switch (method, path) {
         case ("POST", "earn/sessions"):
             let kind = fields["kind"] as? String ?? "work"
@@ -142,8 +147,6 @@ final class DemoBackend: Backend {
             }
             let day = DayPlan(day: String(plan.dropFirst("earn/plan/".count)), dead: false, confirmed: false, items: items)
             return (200, (try? JSON.encoder.encode(day)) ?? Data())
-        case ("GET", let day) where day.hasPrefix("earn/day/"):
-            return (200, Data(#"{"insight":{"text":"Most of today's work was in the morning; the afternoon session drifted to YouTube for 6 minutes."},"sessions":[{"id":40,"kind":"work","task":"Japanese","minutes":25,"answer":"yes"},{"id":41,"kind":"work","task":"Japanese","minutes":25,"answer":"partly"},{"id":42,"kind":"window","minutes":8}],"urgent_breaks":0,"answers":{"yes":1,"partly":1}}"#.utf8))
         case ("POST", let done) where done.hasPrefix("tasks/"):
             if let id = Int64(done.split(separator: "/")[1]), let index = answer.earn?.tasks?.firstIndex(where: { $0.id == id }) {
                 answer.earn?.tasks?[index].done = done.hasSuffix("/done")
@@ -157,4 +160,37 @@ final class DemoBackend: Backend {
     func prompt() async -> PendingPrompt? { pending }
     func answer(prompt id: Int64, choice: Int) async { pending = nil }
     func backdate() async -> BackdateHint? { hint }
+    func extensions() async -> ExtensionsReply? { DemoCatalog.extensions(now: Date()) }
+
+    /// The main window's reads, from DemoCatalog; its writes are taken.
+    private func catalog(_ path: String) -> Data? {
+        let today = answer.earn?.day ?? Rules.dayString(Date())
+        let route = String(path.split(separator: "?").first ?? "")
+        let query = path.split(separator: "?").dropFirst().first.map(String.init) ?? ""
+        let date = query.split(separator: "&").compactMap { part -> String? in
+            let pair = part.split(separator: "=")
+            return pair.count == 2 && (pair[0] == "date" || pair[0] == "to") ? String(pair[1]) : nil
+        }.first ?? today
+        func encode<T: Encodable>(_ value: T) -> Data? { try? JSON.encoder.encode(value) }
+        switch route {
+        case "goals": return encode(["goals": DemoCatalog.goals])
+        case "tasks": return encode(["tasks": DemoCatalog.tasks])
+        case "habits": return encode(["habits": DemoCatalog.habits])
+        case "device/habits/heatmap": return encode(DemoCatalog.heatmap(today: today))
+        case "activity/summary": return encode(DemoCatalog.summary())
+        case "activity/days": return encode(DemoCatalog.week(today: date))
+        case "device/day": return encode(DemoCatalog.deviceDay(today: date, now: Date()))
+        case "policy/config": return encode(["policy": DemoCatalog.policy])
+        case "lock": return encode(DemoCatalog.lock)
+        case "activity-labels": return encode(DemoCatalog.labels)
+        case "devices": return encode(["devices": DemoCatalog.devices])
+        default:
+            if route.hasPrefix("earn/day/") {
+                var review = DemoCatalog.review(today: today)
+                review.state = answer.earn
+                return encode(review)
+            }
+            return nil
+        }
+    }
 }

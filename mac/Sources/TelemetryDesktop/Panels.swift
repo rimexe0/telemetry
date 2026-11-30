@@ -207,20 +207,19 @@ struct StartBloom: View {
     }
 }
 
-/// The plan and review windows: ordinary windows with a Dock icon while they
-/// are open.
+/// The main window and the welcome: ordinary windows with a Dock icon
+/// while they are open.
 @MainActor
 final class Windows: NSObject, NSWindowDelegate {
     unowned let model: AppModel
-    private var plan: NSWindow?
-    private var review: NSWindow?
+    private var main: NSWindow?
     private var panel: NSWindow?
     private var welcome: NSWindow?
     private var welcomeChecked = false
 
     init(model: AppModel) { self.model = model }
 
-    var anyOpen: Bool { [plan, review, panel, welcome].contains { $0?.isVisible == true } }
+    var anyOpen: Bool { [main, panel, welcome].contains { $0?.isVisible == true } }
 
     /// What Telemetry does: the first-run pages and the Mac's permissions.
     func showWelcome() {
@@ -245,16 +244,42 @@ final class Windows: NSObject, NSWindowDelegate {
         showWelcome()
     }
 
-    func showPlan(day: String) {
-        plan = present(plan, title: "Today's plan", size: NSSize(width: 440, height: 480)) {
-            AnyView(PlanView(model: model, day: day, morning: true) { [weak self] in self?.plan?.close() })
+    /// The main window on a place: from the menu bar, the Dock, or the
+    /// morning's plan.
+    func showMain(_ place: Place? = nil) {
+        if let place { model.navigation.place = place }
+        if let main {
+            NSApp.setActivationPolicy(.regular)
+            main.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
         }
+        let controller = NSHostingController(rootView: MainView(model: model))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.setContentSize(NSSize(width: 900, height: 640))
+        window.contentMinSize = NSSize(width: 700, height: 480)
+        window.title = "Telemetry"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.setFrameAutosaveName("TelemetryMain")
+        if window.frame.origin == .zero { window.center() }
+        main = window
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func showPlan(day: String) {
+        model.navigation.planDay = day
+        showMain(.plan)
     }
 
     func showReview() {
-        review = present(review, title: "Review the day", size: NSSize(width: 460, height: 620)) {
-            AnyView(ReviewView(model: model) { [weak self] in self?.review?.close() })
-        }
+        model.navigation.activityDay = nil
+        showMain(.activity)
     }
 
     /// The menu bar panel in a window of its own, for demo screenshots.

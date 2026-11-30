@@ -193,6 +193,15 @@ func (b *Blocker) deviceRequest(ctx context.Context, method, path string, body [
 	if b.Credentials == nil {
 		return 0, nil, errors.New("this computer is not paired")
 	}
+	return b.send(ctx, method, path, body, map[string]string{"Authorization": "Bearer " + b.Credentials.Secret})
+}
+
+// send makes one request to the server as this device with the given
+// credential headers.
+func (b *Blocker) send(ctx context.Context, method, path string, body []byte, headers map[string]string) (int, []byte, error) {
+	if b.Credentials == nil {
+		return 0, nil, errors.New("this computer is not paired")
+	}
 	client := b.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
@@ -201,7 +210,9 @@ func (b *Blocker) deviceRequest(ctx context.Context, method, path string, body [
 	if err != nil {
 		return 0, nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+b.Credentials.Secret)
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
 	request.Header.Set("X-Telemetry-Device-ID", b.Credentials.DeviceID)
 	request.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(request)
@@ -209,7 +220,7 @@ func (b *Blocker) deviceRequest(ctx context.Context, method, path string, body [
 		return 0, nil, err
 	}
 	defer response.Body.Close()
-	reply, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	reply, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 	if err != nil {
 		return 0, nil, err
 	}

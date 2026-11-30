@@ -85,6 +85,7 @@ struct PanelView: View {
         .padding(14)
         .frame(width: 340, alignment: .leading)
         .animation(.easeInOut(duration: 0.35), value: model.moment.phase)
+        .task { if !model.headless { await model.store.refresh(["habits", "review", "tasks"]) } }
     }
 
     private func header(_ moment: Moment) -> some View {
@@ -218,6 +219,7 @@ struct PanelView: View {
             if let question = earn?.question, !model.answered.contains(question.sessionId) {
                 PendingQuestionRow(model: model, question: question)
             }
+            NextHabitRow(store: model.store)
         } else if model.reply == nil, model.reachable {
             // Placeholders in the real layout while the first answer comes.
             ForEach(0..<3, id: \.self) { _ in
@@ -250,6 +252,9 @@ struct PanelView: View {
 
     @ViewBuilder
     private var dayLinks: some View {
+        Button("Open Telemetry") { model.windows.showMain() }
+            .buttonStyle(.plain)
+            .font(.system(size: 12, weight: .medium))
         if model.earn?.enabled == true, [.idle, .open].contains(model.moment.phase) {
             let evening = Calendar.current.component(.hour, from: model.clock) >= 20
             Button("Review the day") { model.windows.showReview() }
@@ -327,16 +332,30 @@ struct SessionCard: View {
                         .font(.system(size: 11)).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 6)
-                    // Stopping is possible, never promoted.
-                    Button("Done") { model.stop(done: true) }
-                        .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Palette.muted)
-                    Button("Stop") { model.stop(done: false) }
-                        .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Palette.muted.opacity(0.7))
+                    // Stopping is possible, never promoted: in a menu
+                    // (drawn as its icon offscreen).
+                    if flatStyle {
+                        Image(systemName: "ellipsis.circle").foregroundStyle(Palette.muted)
+                    } else {
+                        stopMenu
+                    }
                 }
             }
         }
         .padding(12)
         .card(cornerRadius: 14)
+    }
+
+    private var stopMenu: some View {
+                    Menu {
+                        Button("Done for today") { model.stop(done: true) }
+                        Button("Stop") { model.stop(done: false) }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").foregroundStyle(Palette.muted)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
     }
 }
 
@@ -467,6 +486,28 @@ struct FlowLayout: Layout {
             view.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
             x += size.width + spacing
             line = max(line, size.height)
+        }
+    }
+}
+
+/// The next habit not ticked today, with its tick.
+struct NextHabitRow: View {
+    @ObservedObject var store: DataStore
+    var body: some View {
+        let weekday = Days.weekday(store.today)
+        if let habit = store.habits.first(where: { !$0.isArchived && $0.id > 0 && $0.applies(on: weekday) && !store.ticked($0.id) }),
+           store.reviews[store.today] != nil {
+            HStack(spacing: 10) {
+                Image(systemName: "circle").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(habit.name).font(.system(size: 12, weight: .medium))
+                    Text("Next habit").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                }
+                Spacer()
+                Button("Done") { store.tick(habit.id, true) }.quietButton()
+            }
+            .padding(10)
+            .card()
         }
     }
 }

@@ -75,6 +75,10 @@ type Handler struct {
 	AnswerPrompt func(id int64, choice int) bool
 	// Backdate, when set, offers an earlier start of the running session.
 	Backdate func() any
+	// Extensions, when set, tells the app which browsers' extensions
+	// checked in and where the unpacked extension is kept, for its
+	// browser extension setup step.
+	Extensions func() any
 }
 
 // ExtensionID is the packed Telemetry extension's ID, fixed by the key the
@@ -112,6 +116,12 @@ type SiteDecision struct {
 
 func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	origin := request.Header.Get("Origin")
+	// The app's server calls carry the owner's data and settings: only the
+	// app, which sends no Origin, may make them; no web page or extension.
+	if origin != "" && (strings.HasPrefix(request.URL.Path, "/api/telemetry/v1/") || request.URL.Path == "/api/telemetry/extensions") {
+		writeError(writer, http.StatusForbidden, "origin not allowed")
+		return
+	}
 	if origin != "" {
 		// Web pages must not be able to write activity; browser extensions may.
 		if !extensionOrigin(origin) {
@@ -480,12 +490,16 @@ func (h Handler) menuBar(writer http.ResponseWriter, request *http.Request) bool
 		}
 		writeJSON(writer, http.StatusOK, reply)
 		return true
+	case path == "/api/telemetry/extensions" && request.Method == http.MethodGet && h.Extensions != nil:
+		writeJSON(writer, http.StatusOK, h.Extensions())
+		return true
 	case strings.HasPrefix(path, "/api/telemetry/v1/") && h.Earn != nil:
 		call := strings.TrimPrefix(path, "/api/telemetry/v1/")
 		if request.URL.RawQuery != "" {
 			call += "?" + request.URL.RawQuery
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, 16<<10))
+		// The policy the Settings page saves carries every distraction group.
+		body, err := io.ReadAll(http.MaxBytesReader(writer, request.Body, 512<<10))
 		if err != nil {
 			writeError(writer, http.StatusBadRequest, "request body too large")
 			return true

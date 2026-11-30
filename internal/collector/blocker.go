@@ -63,6 +63,8 @@ type Blocker struct {
 	gray            grayscaleState
 	AppOfConnection func(remote string) (string, error)
 	extensions      extensionState
+	// owner is the panel session the main window's owner routes use.
+	owner ownerSession
 
 	health    Health
 	mu        sync.Mutex

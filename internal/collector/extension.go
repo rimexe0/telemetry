@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -154,6 +155,35 @@ func (b *Blocker) ExtensionCheckIn(remote string, incognito *bool) {
 	if incognito != nil {
 		b.extensions.incognito[bundle] = *incognito
 	}
+}
+
+// ExtensionSeen is one browser whose extension has checked in since the
+// collector started, for the app's setup step.
+type ExtensionSeen struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	SeenAt    time.Time `json:"seen_at"`
+	Incognito *bool     `json:"incognito,omitempty"`
+}
+
+// ExtensionsSeen lists the browsers whose extension checked in, newest
+// first.
+func (b *Blocker) ExtensionsSeen() []ExtensionSeen {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	seen := []ExtensionSeen{}
+	for bundle, at := range b.extensions.seen {
+		item := ExtensionSeen{ID: bundle, Name: extensionBrowsers[bundle], SeenAt: at}
+		if item.Name == "" {
+			item.Name = bundle
+		}
+		if incognito, ok := b.extensions.incognito[bundle]; ok {
+			item.Incognito = &incognito
+		}
+		seen = append(seen, item)
+	}
+	sort.Slice(seen, func(i, j int) bool { return seen[i].SeenAt.After(seen[j].SeenAt) })
+	return seen
 }
 
 // ExtensionTabs records the titles of the tabs one copy of the extension

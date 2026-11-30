@@ -5,7 +5,7 @@ import TelemetryCore
 /// How the app was started:
 ///   telemetry-desktop run <collector flags>   the launchd job: menu bar + supervised collector
 ///   telemetry-desktop                          menu bar only, reading a collector already running
-///   telemetry-desktop --demo <scenario> [--show panel,plan,review,welcome]   made-up data, to look at the UI
+///   telemetry-desktop --demo <scenario> [--show panel,plan,review,welcome,main]   made-up data, to look at the UI
 struct Options {
     var demo: String?
     var show: [String] = []
@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "panel": model.windows.showPanelWindow()
             case "plan": model.windows.showPlan(day: Rules.dayString(Date()))
             case "review": model.windows.showReview()
+            case "main": model.windows.showMain()
             case "welcome": model.windows.showWelcome()
             default: break
             }
@@ -100,6 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A click on the Dock icon opens the main window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { model.windows.showMain() }
+        return true
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // The collector stops with the app.
