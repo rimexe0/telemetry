@@ -71,7 +71,7 @@ payloads = [
         "AccessRights": 3,
     },
 ]
-for browser in ["net.imput.helium", "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge"]:
+for browser in ["net.imput.helium", "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge", "com.ardia.browser"]:
     payloads.append({
         "PayloadType": "com.apple.ManagedClient.preferences",
         "PayloadVersion": 1,

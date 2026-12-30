@@ -26,7 +26,7 @@ struct ExtensionSetup: View {
         }
         if mode == "strict" {
             Section {
-                Text("Installs the extension for Helium, Chrome, Chromium, Brave, Edge, LibreWolf and Firefox by system policy. It can't be removed or switched off in the browser. Asks for your administrator password.")
+                Text("Installs the extension for Helium, Chrome, Chromium, Brave, Edge, Ardia, LibreWolf and Firefox by system policy. It can't be removed or switched off in the browser. Asks for your administrator password.")
                     .foregroundStyle(.secondary)
                 LabeledContent(strictOn ? "Installed by policy" : "Not installed by policy") {
                     Button(strictOn ? "Install again" : "Install") {
@@ -105,7 +105,7 @@ enum Browsers {
     static let firefox = [Browser(id: "net.librewolf.librewolf", name: "LibreWolf"), Browser(id: "org.mozilla.firefox", name: "Firefox")]
     static let chromium = [Browser(id: "net.imput.helium", name: "Helium"), Browser(id: "com.google.Chrome", name: "Chrome"),
                            Browser(id: "org.chromium.Chromium", name: "Chromium"), Browser(id: "com.brave.Browser", name: "Brave"),
-                           Browser(id: "com.microsoft.edgemac", name: "Edge")]
+                           Browser(id: "com.microsoft.edgemac", name: "Edge"), Browser(id: "com.ardia.browser", name: "Ardia")]
 
     static var defaultFolder: String { NSHomeDirectory() + "/Library/Application Support/Telemetry/extension" }
 
@@ -122,7 +122,7 @@ enum Browsers {
 /// made here as this user and copied into place by root after the system's
 /// administrator password prompt. Root only copies files.
 enum BrowserPolicy {
-    static let chromiumBundles = ["net.imput.helium", "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge"]
+    static let chromiumBundles = ["net.imput.helium", "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge", "com.ardia.browser"]
     static let extensionID = "fachbjhigbkfbbplbnoephgnkgghhbfa"
     static let updateURL = "http://127.0.0.1:5600/api/telemetry/extension.xml"
 
