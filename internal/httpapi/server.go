@@ -138,6 +138,7 @@ func New(repository store.Repository, config Config) (*Server, error) {
 	server.mux.HandleFunc("POST /v1/mac-profile", server.macProfile)
 	server.mux.HandleFunc("POST /v1/lock/pin", server.settingsPin)
 	server.mux.HandleFunc("POST /v1/lock/unlock", server.unlockSettings)
+	server.mux.HandleFunc("POST /v1/lock/ask", server.askToUnlock)
 	server.mux.HandleFunc("POST /v1/morning/code", server.newMorningCode)
 	server.mux.HandleFunc("GET /morning", server.scanMorning)
 	server.mux.HandleFunc("GET /v1/device/now", server.deviceNow)

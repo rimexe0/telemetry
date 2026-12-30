@@ -195,8 +195,8 @@ private fun WelcomeDay() {
  * scrolling, and the step's buttons along the bottom.
  */
 @Composable
-fun SetupPage(screen: SetupScreen, onBack: (() -> Unit)?, buttons: @Composable () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    AppPage(screen.title, note = screen.step, onBack = onBack, bottomBar = {
+fun SetupPage(screen: SetupScreen, onBack: (() -> Unit)?, note: String = screen.step, buttons: @Composable () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    AppPage(screen.title, note = note, onBack = onBack, bottomBar = {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
     }, content = content)

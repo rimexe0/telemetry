@@ -163,6 +163,21 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+        <!-- Extra security: one more step before the app is uninstalled. Off
+             until the owner switches it on; it asks for no admin powers. -->
+        <receiver
+            android:name=".UninstallGuardReceiver"
+            android:label="@string/uninstall_guard_label"
+            android:description="@string/uninstall_guard_note"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/uninstall_guard" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
         <!-- Today's habits on the home screen. -->
         <receiver
             android:name=".HabitWidgetReceiver"

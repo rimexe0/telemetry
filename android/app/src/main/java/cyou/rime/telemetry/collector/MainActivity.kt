@@ -512,6 +512,7 @@ class MainActivity : ComponentActivity() {
 
     private val settingsLinks by lazy {
         cyou.rime.telemetry.collector.ui.SettingsLinks(
+            permissions = { startActivity(SetupActivity.intent(this, SetupStep.BLOCKING)) },
             phone = { section -> startActivity(SettingsActivity.intent(this, section)) },
             welcome = { startActivity(SetupActivity.welcome(this)) },
             setup = { startActivity(SetupActivity.again(this)) },

@@ -873,6 +873,17 @@ func (f *fakeRepository) SetSettingsPin(_ context.Context, current, next string)
 	return nil
 }
 
+func (f *fakeRepository) AskToUnlock(context.Context) (time.Time, time.Time, error) {
+	if !f.lockState.Locked {
+		return time.Time{}, time.Time{}, store.ErrSettingsLocked
+	}
+	if f.lockState.OpensAt == nil {
+		opens := time.Now().Add(time.Hour)
+		f.lockState.OpensAt = &opens
+	}
+	return *f.lockState.OpensAt, f.lockState.OpensAt.Add(15 * time.Minute), nil
+}
+
 func (f *fakeRepository) UnlockSettings(_ context.Context, pin string) (time.Time, error) {
 	if pin != f.pin || !f.lockState.PinOpen {
 		return time.Time{}, store.ErrSettingsLocked

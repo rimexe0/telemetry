@@ -184,3 +184,20 @@ func (s *Server) unlockSettings(writer http.ResponseWriter, request *http.Reques
 		writeJSON(writer, http.StatusOK, map[string]time.Time{"unlocked_until": until})
 	}
 }
+
+// askToUnlock starts the wait after which the lock opens by itself.
+func (s *Server) askToUnlock(writer http.ResponseWriter, request *http.Request) {
+	if !s.ownerAuthorized(request) {
+		writeError(writer, http.StatusUnauthorized, "unauthorized", "owner credentials are required")
+		return
+	}
+	opens, until, err := s.repository.AskToUnlock(request.Context())
+	switch {
+	case errors.Is(err, store.ErrSettingsLocked):
+		writeError(writer, http.StatusLocked, "settings_locked", err.Error())
+	case err != nil:
+		writeError(writer, http.StatusServiceUnavailable, "store_unavailable", err.Error())
+	default:
+		writeJSON(writer, http.StatusOK, map[string]time.Time{"opens_at": opens, "until": until})
+	}
+}

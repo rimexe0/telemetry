@@ -444,6 +444,10 @@ func (fakeRepository) SettingsLock(context.Context) (store.SettingsLockState, er
 	return store.SettingsLockState{}, nil
 }
 func (fakeRepository) SetSettingsPin(context.Context, string, string) error { return nil }
+func (fakeRepository) AskToUnlock(context.Context) (time.Time, time.Time, error) {
+	return time.Time{}, time.Time{}, nil
+}
+
 func (fakeRepository) UnlockSettings(context.Context, string) (time.Time, error) {
 	return time.Time{}, nil
 }

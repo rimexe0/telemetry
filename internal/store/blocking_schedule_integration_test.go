@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,6 +204,61 @@ func TestPostgresSettingsLockRefusesLooseningUntilThePin(t *testing.T) {
 	}
 	if _, config, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{ClosedByDefault: &off}, "open"); err != nil || config.ClosedByDefault {
 		t.Fatalf("after the PIN = %+v, %v", config.ClosedByDefault, err)
+	}
+}
+
+func TestPostgresALockCanOpenAnHourAfterAsking(t *testing.T) {
+	ctx, database := openCleanIntegration(t)
+	on, off := true, false
+	lock := policy.SettingsLock{Enabled: true, UnlockMinutes: 15, WaitMinutes: 60}
+	posts := policy.PostLimit{PerDay: 100}
+	if _, _, err := database.AskToUnlock(ctx); !errors.Is(err, ErrSettingsLocked) {
+		t.Fatalf("asking with the lock off = %v", err)
+	}
+	// No PIN is needed for a lock that opens by waiting.
+	if _, _, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{ClosedByDefault: &on, SettingsLock: &lock, PostLimit: &posts}, "an hour"); err != nil {
+		t.Fatal(err)
+	}
+	loosen := func() error {
+		_, _, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{ClosedByDefault: &off}, "open")
+		return err
+	}
+	if err := loosen(); !errors.Is(err, ErrSettingsLocked) || !strings.Contains(err.Error(), "60 minutes after the owner asks") {
+		t.Fatalf("before asking = %v", err)
+	}
+	opens, until, err := database.AskToUnlock(ctx)
+	if wait := time.Until(opens); err != nil || wait < 59*time.Minute || wait > time.Hour || until.Sub(opens) != 15*time.Minute {
+		t.Fatalf("asked = %v to %v, %v", opens, until, err)
+	}
+	if again, _, err := database.AskToUnlock(ctx); err != nil || again.Sub(opens).Abs() > time.Millisecond {
+		t.Fatalf("asking again moved it from %v to %v, %v", opens, again, err)
+	}
+	if err := loosen(); !errors.Is(err, ErrSettingsLocked) {
+		t.Fatalf("while waiting = %v", err)
+	}
+	if state, err := database.SettingsLock(ctx); err != nil || !state.Locked || state.OpensAt == nil || state.UnlockedUntil != nil {
+		t.Fatalf("while waiting = %+v, %v", state, err)
+	}
+	// The hour passes.
+	if _, err := database.pool.Exec(ctx, `UPDATE settings_unlocks SET unlocked_at = unlocked_at - interval '61 minutes', until = until - interval '61 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := database.SettingsLock(ctx); err != nil || state.Locked || !state.Waited || state.OpensAt != nil {
+		t.Fatalf("after the hour = %+v, %v", state, err)
+	}
+	// The post limit and the lock itself still wait for the next day: only the PIN makes that immediate.
+	if _, config, err := database.ApplyBlockingSchedule(ctx, ScheduleChange{PostLimit: &policy.PostLimit{}, SettingsLock: &policy.SettingsLock{}}, "off"); err != nil || config.PostLimitAt(time.Now()).PerDay != 100 || !config.SettingsLockAt(time.Now()).Enabled {
+		t.Fatalf("the limit and the lock after waiting = %+v, %+v, %v", config.PostLimitAt(time.Now()), config.SettingsLockAt(time.Now()), err)
+	}
+	if err := loosen(); err != nil {
+		t.Fatalf("after the hour = %v", err)
+	}
+	// It closes again by itself.
+	if _, err := database.pool.Exec(ctx, `UPDATE settings_unlocks SET unlocked_at = unlocked_at - interval '20 minutes', until = until - interval '20 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := database.SettingsLock(ctx); err != nil || !state.Locked {
+		t.Fatalf("after its minutes = %+v, %v", state, err)
 	}
 }
 

@@ -364,7 +364,8 @@ class SetupActivity : ComponentActivity() {
                         onScan = ::scanQr, onApproveHere = { pairingFlow.approvalUrl?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }, onConnect = ::connect)
                 }
             }
-            SetupScreen.PERMISSIONS -> SetupPage(shown, onBack, buttons = {
+            // Opened from Settings it is just the list, not a step of setup.
+            SetupScreen.PERMISSIONS -> SetupPage(shown, onBack, note = if (single) "" else shown.step, buttons = {
                 SkipNext(null, next = if (single) "Done" else "Continue", nextEnabled = SetupPermissions.required(done) || debugScreen != null) { forward() }
             }) {
                 PermissionsContent(done, shownRows(), ::allow)
@@ -444,10 +445,6 @@ class SetupActivity : ComponentActivity() {
             healthDone = healthStepDone()
             val steps = syncDone(this@SetupActivity) + if (healthDone) setOf(SetupStep.HEALTH) else emptySet()
             paired = SetupStep.PAIR in steps
-            // Accessibility is on: start the root paths that keep it on.
-            if (SetupStep.BLOCKING in steps && (!AppSuspender.enabled(this@SetupActivity) || !GuardRoot.enabled(this@SetupActivity))) {
-                withContext(Dispatchers.IO) { BlockingSetup.ensure(this@SetupActivity) }
-            }
             done = SetupPermissions.rows.filter { row -> row.step?.let { it in steps } ?: bubbleAllowed(this@SetupActivity) }.map { it.key }.toSet()
             val config = DeliveryConfig(this@SetupActivity)
             if (server.isBlank()) server = config.serverUrl

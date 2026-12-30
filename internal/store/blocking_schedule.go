@@ -144,7 +144,8 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	if err != nil {
 		return ScheduleChange{}, config, 0, err
 	}
-	if change.SettingsLock != nil && change.SettingsLock.Enabled {
+	// A lock that opens by waiting needs no PIN; one that doesn't would never open.
+	if change.SettingsLock != nil && change.SettingsLock.Enabled && change.SettingsLock.WaitMinutes == 0 {
 		var pinSet bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM settings_pin WHERE replaced_at IS NULL)`).Scan(&pinSet); err != nil {
 			return ScheduleChange{}, config, 0, err
