@@ -48,9 +48,10 @@ What it can do
   - It may look at, add and remove configuration profiles.
   - It may not lock or erase the Mac, read your files or install apps.
   - But a profile can do a lot by itself. It can send web traffic somewhere
-    else, make the Mac trust a new certificate, or restrict settings. The one
-    made here does none of that. Someone who breaks into this server could
-    try to add one that does.
+    else, make the Mac trust a new certificate, or force another extension.
+    The one made here only keeps Telemetry's extension, and makes the Mac
+    trust a certificate for this server's own address. Someone who breaks
+    into this server could try to add one that does worse.
   - macOS treats the Mac as supervised while it is managed.
   - It covers every account on that Mac, and these browsers: Chrome, Brave,
     Edge, Helium, Chromium, Ardia, LibreWolf and Firefox.
@@ -61,7 +62,8 @@ Don't use it on
   - a server that other people can get into.
 
 The way out
-  On the Mac: System Settings, General, Device Management, Telemetry, Remove.
+  On the Mac: System Settings, General, Device Management (macOS 13 and 14:
+  Privacy & Security, Profiles), Telemetry, Remove.
   It asks for an administrator's password, and works without this server.
 
 What this command does here
@@ -99,6 +101,8 @@ esac
 for command in curl openssl python3 sha256sum systemctl tailscale tar; do
   command -v "$command" >/dev/null || fail "$command is missing; install it with your package manager and run this again."
 done
+tailscale status --json 2>/dev/null | python3 -c 'import json, sys; me = json.load(sys.stdin)["Self"]; sys.exit(not (me["DNSName"].rstrip(".") and any(":" not in a for a in me["TailscaleIPs"])))' 2>/dev/null ||
+  fail "Tailscale is not signed in here, or MagicDNS is off. Fix that and run this again."
 systemctl --user show-environment >/dev/null 2>&1 || fail "log in to this machine directly (or with ssh) as $USER, not through su or sudo."
 
 explain
@@ -228,6 +232,10 @@ done
 
 python3 "$here/enrollment.py" "https://$host:$public_port" "$(cat topic)" "$work/mac.p12" "$work/mac.p12.password" "$policy" "$work/enroll.mobileconfig" tls/ca.pem
 mv -f "$work/enroll.mobileconfig" enroll.mobileconfig
+
+if command -v loginctl >/dev/null && ! loginctl show-user "$USER" -p Linger 2>/dev/null | grep -q yes; then
+  loginctl enable-linger "$USER" 2>/dev/null || echo "Run once: sudo loginctl enable-linger $USER  (so this keeps running after a restart)"
+fi
 
 cat <<'TEXT'
 

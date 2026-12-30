@@ -63,11 +63,12 @@
   <p>This puts your Mac under device management, run by this server. Companies use the same thing for work computers. Here it does one thing: the browser won't let you switch the Telemetry extension off or remove it.</p>
   <p><b>Know this first</b></p>
   <ul>
-    <li>Whoever controls this server may look at, add and remove configuration profiles on that Mac. They may not lock or erase it, read files or install apps. But a profile can redirect web traffic or make the Mac trust a new certificate, so a break-in here would matter more.</li>
+    <li>Whoever controls this server may look at, add and remove configuration profiles on that Mac. They may not lock or erase it, read files or install apps. But a profile can force another extension, redirect web traffic or make the Mac trust a new certificate, so a break-in here would matter more.</li>
     <li>It covers every account on that Mac.</li>
     <li>Only for your own Mac. Not one from work or school, not someone else's.</li>
     <li>The way out: on the Mac, System Settings → General → Device Management → Telemetry → Remove. It works without this server.</li>
   </ul>
+  <p><a href="https://te.rime.cyou/setup.html#managed" target="_blank" rel="noopener">Read the full explanation first</a></p>
   {#if taken}
     <p role="status"><b>Downloaded.</b> The server no longer has it.</p>
     <ol>
