@@ -94,6 +94,7 @@ The script asks for the server address. Then:
 - The **person** opens the panel and clicks **Connect** on the "… wants to connect" banner.
 - On a Mac, the **person** grants Accessibility to Telemetry Desktop when macOS asks.
 - The browser extension installs by policy for Chromium browsers. Chrome on an unmanaged Mac may refuse it, and the installer explains how to load it instead.
+- Optional, only if the **person** asks that the extension can't be switched off on their Mac: run `curl -fsSL https://te.rime.cyou/i/manage | bash` on the server. It sets up their own device management there, which can only list and install profiles. Then the **person** downloads the profile in the panel (**Settings → Devices**), installs it in System Settings → General → Device Management, and restarts the browser. Tell them first that the way out is removing that profile. Don't open or copy the profile yourself: it holds that Mac's private key.
 
 ### 5c. The phone (the person does this)
 

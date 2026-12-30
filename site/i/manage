@@ -1,0 +1,16 @@
+#!/bin/bash
+# Keep the Telemetry extension on a Mac: https://te.rime.cyou/i/manage
+#
+#   curl -fsSL https://te.rime.cyou/i/manage | bash
+#
+# Run it on your Telemetry server. This only downloads install-mdm.sh from the
+# newest Telemetry release on GitHub and runs it. It checks everything else it
+# downloads against the release signature. Read it first if you like:
+# https://github.com/rimexe0/telemetry/blob/main/deploy/mdm/install-mdm.sh
+set -euo pipefail
+case "$(uname -s)" in
+  Linux) ;;
+  *) echo "Run this on your Telemetry server. The Mac then gets its profile from the panel, under Settings, Devices." >&2; exit 1 ;;
+esac
+script=$(curl -fsSL https://github.com/rimexe0/telemetry/releases/latest/download/install-mdm.sh) || { echo "Could not download https://github.com/rimexe0/telemetry/releases/latest/download/install-mdm.sh. Either GitHub cannot be reached from here, or the newest release does not have it yet." >&2; exit 1; }
+bash -c "$script" install-mdm.sh "$@"

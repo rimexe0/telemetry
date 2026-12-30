@@ -1,7 +1,13 @@
 #!/bin/bash
-# Sets up the owner's own MDM (NanoMDM) on the Telemetry server and writes the
-# Mac's enrollment profile to ~/mdm/enroll.mobileconfig. Run as the owner's
-# user on the server, from this folder; running it again keeps what exists.
+# Sets up the owner's own MDM (NanoMDM) on the Telemetry server and makes a
+# Mac's enrollment profile, which the panel then offers for download under
+# Settings, Devices. Run on the server as the user Telemetry runs as:
+#
+#   curl -fsSL https://te.rime.cyou/i/manage | bash
+#
+# Running it again keeps the setup and makes a fresh profile, with an identity
+# of its own: once for each Mac. Run from a checkout it uses the files beside
+# it; otherwise it takes them from the newest signed release.
 #
 # Why: Chromium browsers on a Mac install an extension from outside their Web
 # Store by policy only when the Mac is enrolled in MDM. Enrolled, Helium
@@ -17,7 +23,32 @@
 # the Mac commands later; set TOPIC to it once there is one.
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
+fail() { printf '\nCannot continue: %s\n' "$*" >&2; exit 1; }
+[[ "$(uname -s)-$(uname -m)" == Linux-x86_64 ]] || fail "this runs on the Telemetry server, on 64-bit Intel or AMD Linux."
+for command in curl openssl python3 sha256sum ssh-keygen systemctl tailscale tar; do
+  command -v "$command" >/dev/null || fail "$command is missing; install it with your package manager and run this again."
+done
+systemctl --user show-environment >/dev/null 2>&1 || fail "log in to this machine directly (or with ssh) as $USER, not through su or sudo."
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || pwd)"
+if [[ ! -f "$here/enrollment.py" ]]; then
+  repo="${TELEMETRY_REPO:-rimexe0/telemetry}"
+  signer='telemetry-release namespaces="telemetry-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMZJo9FHdls/jIDhJyAMAOaDfY8jpT7Im9P7QFam4LSO'
+  mkdir -p "$HOME/mdm/release"
+  chmod 700 "$HOME/mdm"
+  cd "$HOME/mdm/release"
+  tag=$(curl -fsSL "https://github.com/$repo/releases/latest/download/release.txt" | awk '{print $1}')
+  [[ "$tag" =~ ^r[0-9]+$ ]] || fail "the latest release has no usable name: $tag"
+  for file in SHA256SUMS SHA256SUMS.sig telemetry-mdm.tar.gz; do
+    curl -fsSL -o "$file" "https://github.com/$repo/releases/download/$tag/$file" || fail "release $tag has no $file."
+  done
+  echo "$signer" > signers
+  ssh-keygen -Y verify -f signers -I telemetry-release -n telemetry-release -s SHA256SUMS.sig < SHA256SUMS >/dev/null
+  grep -E ' telemetry-mdm\.tar\.gz$' SHA256SUMS | sha256sum -c --quiet -
+  tar -xzf telemetry-mdm.tar.gz
+  echo "$tag verified"
+  exec bash "$HOME/mdm/release/mdm/install-mdm.sh" "$@"
+fi
 version=v0.9.0
 sum=1f5a65fc92c46618853c02d4e5bb6d8088f39499e4ae1bb79aef9e60cd53b185
 root="$HOME/mdm"
@@ -69,15 +100,19 @@ if [[ ! -f ca/ca.pem ]]; then
     -subj "/CN=Telemetry MDM device CA" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
 fi
-if [[ ! -f ca/mac.p12 ]]; then
-  openssl req -newkey rsa:2048 -nodes -keyout ca/mac.key -out ca/mac.csr -subj "/CN=Telemetry MDM Mac identity"
+# Each profile gets an identity of its own: NanoMDM ties one to the Mac that
+# enrolls with it and refuses it from another. Macs enrolled earlier keep
+# theirs, which the same CA issued.
+(
+  umask 077
+  openssl req -newkey rsa:2048 -nodes -keyout ca/mac.key -out ca/mac.csr -subj "/CN=Telemetry MDM Mac identity" 2>/dev/null
   printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=clientAuth\n' > ca/mac.ext
-  openssl x509 -req -in ca/mac.csr -CA ca/ca.pem -CAkey ca/ca.key -CAcreateserial -days 3650 -extfile ca/mac.ext -out ca/mac.pem
-  (umask 077; openssl rand -hex 16 > ca/mac.p12.password)
+  openssl x509 -req -in ca/mac.csr -CA ca/ca.pem -CAkey ca/ca.key -CAcreateserial -days 3650 -extfile ca/mac.ext -out ca/mac.pem 2>/dev/null
+  openssl rand -hex 16 > ca/mac.p12.password
   # Algorithms macOS imports.
   openssl pkcs12 -export -inkey ca/mac.key -in ca/mac.pem -out ca/mac.p12 -name "Telemetry MDM" \
     -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 -passout "file:ca/mac.p12.password"
-fi
+)
 
 # The HTTPS certificate, from a CA that may only name this server.
 mkdir -p tls
@@ -125,6 +160,11 @@ for unit in telemetry-mdm telemetry-mdm-tls; do
   systemctl --user restart "$unit.service"
 done
 
-python3 "$here/enrollment.py" "https://$host:$public_port" "$(cat topic)" ca/mac.p12 "$(cat ca/mac.p12.password)" "$policy" enroll.mobileconfig tls/ca.pem
+(umask 077; python3 "$here/enrollment.py" "https://$host:$public_port" "$(cat topic)" ca/mac.p12 "$(cat ca/mac.p12.password)" "$policy" enroll.mobileconfig tls/ca.pem)
 chmod 600 enroll.mobileconfig
-echo "NanoMDM runs at https://$host:$public_port/mdm (tailnet only); enrollment profile: $root/enroll.mobileconfig"
+printf '\nDone. On the Mac, with Tailscale on:\n'
+printf '  1. Open the panel, Settings, Devices, and click "Download the profile".\n'
+printf '  2. Open the file, then System Settings, General, Device Management, Telemetry, Install.\n'
+printf '  3. Quit the browser completely and open it again.\n'
+printf 'For another Mac, run this again first: each profile is for one Mac.\n'
+printf 'The profile is also here: %s\n' "$root/enroll.mobileconfig"

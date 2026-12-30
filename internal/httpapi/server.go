@@ -65,6 +65,9 @@ type Config struct {
 	Changes *changes.Feed
 	// PublicURL is the origin the printed morning code points at.
 	PublicURL string
+	// MacProfile is the file deploy/mdm/install-mdm.sh writes: the profile
+	// that enrolls a Mac so its browsers keep the extension.
+	MacProfile string
 }
 
 type Server struct {
@@ -131,6 +134,7 @@ func New(repository store.Repository, config Config) (*Server, error) {
 	server.mux.HandleFunc("PUT /v1/openings/rule", server.openingRule)
 	server.mux.HandleFunc("/v1/morning", server.morning)
 	server.mux.HandleFunc("/v1/lock", server.settingsLock)
+	server.mux.HandleFunc("GET /v1/mac-profile", server.macProfile)
 	server.mux.HandleFunc("POST /v1/lock/pin", server.settingsPin)
 	server.mux.HandleFunc("POST /v1/lock/unlock", server.unlockSettings)
 	server.mux.HandleFunc("POST /v1/morning/code", server.newMorningCode)

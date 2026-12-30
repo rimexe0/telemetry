@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,6 +46,7 @@ func main() {
 		resetSignIn       = flag.Bool("reset-sign-in", false, "turn panel token sign-in back on in the stored sign-in settings and exit")
 		outreachPreview   = flag.Bool("outreach-preview", false, "print what would be written to the owner now, send nothing, and exit")
 		intentsBackfill   = flag.String("intents-backfill", "", "make the readings of what the owner was trying to do from this date (YYYY-MM-DD, UTC) until now, and exit")
+		macProfile        = flag.String("mac-profile", env("TELEMETRY_MAC_PROFILE", defaultMacProfile()), "enrollment profile deploy/mdm/install-mdm.sh makes, offered in the panel")
 		relayListen       = flag.String("relay-listen", os.Getenv("TELEMETRY_RELAY_LISTEN"), "listen address for sealed device requests from a relay such as a Cloudflare Tunnel")
 		relayKeyFile      = flag.String("relay-key-file", os.Getenv("TELEMETRY_RELAY_KEY_FILE"), "server key for sealed device requests, created when missing")
 	)
@@ -176,6 +178,7 @@ func main() {
 		OwnerAuthorized:     ownerAuthorized,
 		DeviceAuthorized:    devices.AuthorizeDevice,
 		ListDevices:         devices.ListDevices,
+		MacProfile:          *macProfile,
 		DeviceRemoved:       devices.Removed,
 		PairingEnabled:      clerkPairing || panelPairing,
 		DeviceSessions:      deviceSessions,
@@ -461,4 +464,13 @@ func deviceRelay(devices *enrollment.Service, public *string) func(context.Conte
 		}
 		return address, *public
 	}
+}
+
+// defaultMacProfile is where install-mdm.sh writes the Mac's profile.
+func defaultMacProfile() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, "mdm", "enroll.mobileconfig")
 }

@@ -1011,6 +1011,11 @@ export async function saveLock(input: { lock?: SettingsLock; bedtime?: Bedtime; 
   });
 }
 
+/** Whether the server has a profile that enrolls a Mac, and when it was made. */
+export async function getMacProfile(): Promise<{ ready: boolean; made_at?: string }> {
+  return request<{ ready: boolean; made_at?: string }>('/v1/mac-profile?check=1');
+}
+
 export async function setPin(current: string, pin: string): Promise<void> {
   await request('/v1/lock/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current, pin }) });
 }

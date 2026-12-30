@@ -61,7 +61,10 @@ curl -fsSL https://github.com/rimexe0/telemetry/releases/latest/download/install
 It asks for the server address, then shows a link: open it, or click Connect
 on the "wants to connect" banner in the panel. It then says what is left for
 you to allow (on a Mac, Accessibility) and installs the browser extension by
-policy in Chromium browsers (Helium, Chrome, Chromium, Brave, Edge).
+policy in Chromium browsers (Helium, Chrome, Chromium, Brave, Edge, Ardia).
+To keep it from being switched off on a Mac, run
+`curl -fsSL https://te.rime.cyou/i/manage | bash` on the server, then install
+the profile the panel offers under Settings, Devices.
 
 **3. An Android phone**: install Tailscale, then download and install
 [`telemetry-phone.apk`](https://github.com/rimexe0/telemetry/releases/latest/download/telemetry-phone.apk)

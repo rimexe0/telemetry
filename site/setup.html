@@ -187,6 +187,17 @@
             <p>Grant <b>Accessibility</b> to Telemetry Desktop when macOS asks (System Settings → Privacy &amp; Security → Accessibility). That's how it reads the window in front and hides blocked apps. Then open your browser: the extension is installed by policy and turns itself on.</p>
             <p class="aside">Chrome on a Mac that isn't company-managed may refuse an extension installed by policy. If it doesn't show up, the installer tells you how to load it yourself in two clicks.</p>
           </li>
+          <li class="body" id="managed">
+            <h3>Mac only: make the extension stay (optional)</h3>
+            <p>On its own, you can switch the extension off in the browser at 2 a.m. If you'd rather not be able to, make the Mac <b>managed by you</b>. The browser then says Telemetry was installed by your organization, and there's no Remove button. On your server, run:</p>
+            <div class="code"><pre><span class="prompt">$ </span><span data-copy>curl -fsSL https://te.rime.cyou/i/manage | bash</span></pre></div>
+            <ol>
+              <li>On the Mac, with Tailscale on, open the panel: <b>Settings → Devices → Download the profile</b>.</li>
+              <li>Open the file, then go to <b>System Settings → General → Device Management</b>, double-click <b>Telemetry</b> and click <b>Install</b>.</li>
+              <li>Quit the browser completely and open it again.</li>
+            </ol>
+            <p class="aside">This is your own device management, on your own server. It can list and install profiles and nothing else: it can't lock, erase or look into the Mac. The way out is outside the browser: remove the profile in the same place in System Settings. It works in Chrome, Brave, Edge, Helium, Chromium, Ardia, LibreWolf and Firefox (Firefox only takes a release Mozilla signed), needs a 64-bit Intel or AMD server, and each profile is for one Mac.</p>
+          </li>
         </ol>
       </article>
     </section>
@@ -279,7 +290,7 @@
           </details>
           <details>
             <summary>A site isn't blocked</summary>
-            <p>Check that the extension is on in that browser profile. In private windows it stays off until you allow it. On a Mac, a browser without the extension is hidden while sites are blocked, so a missing extension can't be used as a way around the block.</p>
+            <p>Check that the extension is on in that browser profile. To keep it from being switched off on a Mac, see <a href="#managed">make the extension stay</a>. In private windows it stays off until you allow it. On a Mac, a browser without the extension is hidden while sites are blocked, so a missing extension can't be used as a way around the block.</p>
           </details>
           <details>
             <summary>The phone stopped reporting</summary>
