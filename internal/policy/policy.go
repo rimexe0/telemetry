@@ -109,6 +109,10 @@ type Config struct {
 	Extension         ExtensionRule  `json:"extension,omitempty"`
 	ExtensionNext     *ExtensionRule `json:"extension_next,omitempty"`
 	ExtensionNextFrom string         `json:"extension_next_from,omitempty"`
+	// PostLimit is how many social media posts a day the owner sees.
+	PostLimit         PostLimit  `json:"post_limit,omitempty"`
+	PostLimitNext     *PostLimit `json:"post_limit_next,omitempty"`
+	PostLimitNextFrom string     `json:"post_limit_next_from,omitempty"`
 	// Budget makes distraction time a budget earned with habits and spent at
 	// a rate, with the door as the way to open outside it (2026-11-26).
 	Budget         Budget  `json:"budget,omitempty"`
@@ -129,7 +133,7 @@ type Config struct {
 	EarnNextFrom string `json:"earn_next_from,omitempty"`
 	// RuleChanged is when each rule last changed in force, by name
 	// (outside, opening_rule, morning, settings_lock, bedtime, extension,
-	// budget),
+	// post_limit, budget),
 	// so a quick correction is not mistaken for loosening.
 	RuleChanged map[string]time.Time `json:"rule_changed,omitempty"`
 	// RuleBefore is each rule as it was in force just before RuleChanged.
@@ -277,8 +281,10 @@ type Decision struct {
 	AlwaysAllowed Targets  `json:"always_allowed"`
 	// OpenAddresses are pages that stay open although their site is blocked.
 	OpenAddresses []string `json:"open_addresses,omitempty"`
-	Basis         []string `json:"basis"`
-	Warnings      []string `json:"warnings,omitempty"`
+	// Posts is how many social media posts the day has, while a limit is on.
+	Posts    *DayPosts `json:"posts,omitempty"`
+	Basis    []string  `json:"basis"`
+	Warnings []string  `json:"warnings,omitempty"`
 }
 
 var clockPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -376,6 +382,13 @@ func (c *Config) Normalize() error {
 			}
 		}
 	}
+	for _, rule := range []*PostLimit{&c.PostLimit, c.PostLimitNext} {
+		if rule != nil {
+			if err := rule.Normalize(); err != nil {
+				return err
+			}
+		}
+	}
 	for _, rule := range []*Bedtime{&c.Bedtime, c.BedtimeNext} {
 		if rule != nil {
 			if err := rule.Normalize(); err != nil {
@@ -432,7 +445,7 @@ func (f Facts) Validate() error {
 // Evaluate returns the decision at one instant: the decision the plan and
 // the schedule give, with the owner's current openings lifted from it.
 func Evaluate(config Config, version int64, facts Facts, at time.Time) Decision {
-	return withGrayscale(config, withExtension(config, evaluateOpened(config, version, facts, at), at), at)
+	return withPostLimit(config, withGrayscale(config, withExtension(config, evaluateOpened(config, version, facts, at), at), at), at)
 }
 
 // ObserveOnly is basic mode, applied where decisions are sent to devices.
@@ -450,6 +463,7 @@ func ObserveOnly(config Config, decision Decision) Decision {
 	decision.BlockedGroups = []string{}
 	decision.Blocked = emptyTargets()
 	decision.OpenAddresses = nil
+	decision.Posts = nil
 	if !decision.Rest {
 		// The rules' own reason says what is closed; here nothing is.
 		decision.Reason = "Basic mode: tracking only. Nothing is blocked."

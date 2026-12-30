@@ -23,6 +23,9 @@ type lockResponse struct {
 	Extension     policy.ExtensionRule    `json:"extension"`
 	ExtensionNext *policy.ExtensionRule   `json:"extension_next,omitempty"`
 	ExtensionFrom string                  `json:"extension_next_from,omitempty"`
+	PostLimit     policy.PostLimit        `json:"post_limit"`
+	PostLimitNext *policy.PostLimit       `json:"post_limit_next,omitempty"`
+	PostLimitFrom string                  `json:"post_limit_next_from,omitempty"`
 	State         store.SettingsLockState `json:"state"`
 }
 
@@ -30,6 +33,7 @@ type lockInput struct {
 	Lock      *policy.SettingsLock  `json:"lock,omitempty"`
 	Bedtime   *policy.Bedtime       `json:"bedtime,omitempty"`
 	Extension *policy.ExtensionRule `json:"extension,omitempty"`
+	PostLimit *policy.PostLimit     `json:"post_limit,omitempty"`
 }
 
 func (s *Server) settingsLock(writer http.ResponseWriter, request *http.Request) {
@@ -40,16 +44,16 @@ func (s *Server) settingsLock(writer http.ResponseWriter, request *http.Request)
 	if request.Method == http.MethodPut {
 		request.Body = http.MaxBytesReader(writer, request.Body, s.config.MaxRequestSize)
 		var input lockInput
-		if err := decodeExecutionJSON(request, &input); err != nil || (input.Lock == nil && input.Bedtime == nil && input.Extension == nil) {
-			writeError(writer, http.StatusBadRequest, "invalid_json", "request body must contain lock, bedtime or extension")
+		if err := decodeExecutionJSON(request, &input); err != nil || (input.Lock == nil && input.Bedtime == nil && input.Extension == nil && input.PostLimit == nil) {
+			writeError(writer, http.StatusBadRequest, "invalid_json", "request body must contain lock, bedtime, extension or post_limit")
 			return
 		}
-		change := store.ScheduleChange{SettingsLock: input.Lock, Bedtime: input.Bedtime, Extension: input.Extension}
+		change := store.ScheduleChange{SettingsLock: input.Lock, Bedtime: input.Bedtime, Extension: input.Extension, PostLimit: input.PostLimit}
 		if request.URL.Query().Get("preview") == "1" {
 			s.previewRule(writer, request, change)
 			return
 		}
-		_, _, err := s.repository.ApplyBlockingSchedule(request.Context(), change, "Settings lock, bedtime or browser extension rule set in the panel")
+		_, _, err := s.repository.ApplyBlockingSchedule(request.Context(), change, "Settings lock, bedtime, browser extension rule or posts a day set in the panel")
 		switch {
 		case errors.Is(err, store.ErrSettingsLocked):
 			writeError(writer, http.StatusLocked, "settings_locked", err.Error())
@@ -80,7 +84,10 @@ func (s *Server) settingsLock(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	now := time.Now().UTC()
-	response := lockResponse{Lock: config.SettingsLockAt(now), Bedtime: config.BedtimeAt(now), Extension: config.ExtensionRuleAt(now)}
+	response := lockResponse{Lock: config.SettingsLockAt(now), Bedtime: config.BedtimeAt(now), Extension: config.ExtensionRuleAt(now), PostLimit: config.PostLimitAt(now)}
+	if config.PostLimitNext != nil && !policy.Started(config.Timezone, config.PostLimitNextFrom, now) {
+		response.PostLimitNext, response.PostLimitFrom = config.PostLimitNext, config.PostLimitNextFrom
+	}
 	if config.ExtensionNext != nil && !policy.Started(config.Timezone, config.ExtensionNextFrom, now) {
 		response.ExtensionNext, response.ExtensionFrom = config.ExtensionNext, config.ExtensionNextFrom
 	}
@@ -121,6 +128,7 @@ func (s *Server) previewRule(writer http.ResponseWriter, request *http.Request, 
 	add(change.SettingsLock != nil, "lock", config.SettingsLockNextFrom)
 	add(change.Bedtime != nil, "bedtime", config.BedtimeNextFrom)
 	add(change.Extension != nil, "extension", config.ExtensionNextFrom)
+	add(change.PostLimit != nil, "post_limit", config.PostLimitNextFrom)
 	add(change.OpeningRule != nil, "opening_rule", config.OpeningRuleNextFrom)
 	add(change.Morning != nil, "morning", config.MorningNextFrom)
 	writeJSON(writer, http.StatusOK, map[string]any{"waits_until": waits})

@@ -29,6 +29,11 @@ func TrimmedPage(decision policy.Decision, host, address string) string {
 	if decision.BlockAll || !trimModes[decision.Mode] {
 		return ""
 	}
+	return pageTrim(host, address)
+}
+
+// pageTrim is the trim that fits a page, whatever the decision.
+func pageTrim(host, address string) string {
 	parsed, err := url.Parse(address)
 	if err != nil || !strings.EqualFold(parsed.Hostname(), host) {
 		return ""

@@ -10,8 +10,10 @@ const BUDGET = "http://127.0.0.1:5600/api/telemetry/budget";
 const DEVICE = "http://127.0.0.1:5600/api/telemetry/device/";
 // Where a trimmed page that was closed is reported, with what was seen.
 const TRIM_FAILED = "http://127.0.0.1:5600/api/telemetry/trim-failed";
+// Which social media posts a page may show, out of the day's.
+const POSTS = "http://127.0.0.1:5600/api/telemetry/posts";
 // The scripts every page runs, in order.
-const PAGE_SCRIPTS = ["door.js", "cover.js"];
+const PAGE_SCRIPTS = ["door.js", "posts.js", "cover.js"];
 
 // The status request is also this browser checking in: the collector hides
 // a browser whose extension stays quiet while sites are blocked. It says
@@ -60,6 +62,18 @@ async function call(path) {
   }
 }
 
+// Which of these posts a page may show; null without the collector.
+async function showPosts(host, ids) {
+  try {
+    const response = await fetch(POSTS, {
+      method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ host, ids }),
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 // Other tabs showing the door or the counter follow a change made in one.
 async function tellBudgetChanged() {
   for (const tab of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"], discarded: false })) {
@@ -100,6 +114,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       return true;
     case "budget":
       budget().then(reply);
+      return true;
+    case "posts":
+      showPosts(message.host, message.ids).then(reply);
       return true;
     case "trim-failed":
       fetch(TRIM_FAILED, {

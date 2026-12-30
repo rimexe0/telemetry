@@ -175,6 +175,7 @@ func main() {
 		IngestToken:         *ingestToken,
 		OwnerAuthorized:     ownerAuthorized,
 		DeviceAuthorized:    devices.AuthorizeDevice,
+		ListDevices:         devices.ListDevices,
 		DeviceRemoved:       devices.Removed,
 		PairingEnabled:      clerkPairing || panelPairing,
 		DeviceSessions:      deviceSessions,

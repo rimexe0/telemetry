@@ -157,6 +157,19 @@ type MorningOutput struct {
 	ScannedAt string         `json:"scanned_at,omitempty" jsonschema:"local time of the latest scan today"`
 }
 
+// PostLimitIO is how many social media posts a day the owner sees.
+type PostLimitIO struct {
+	PerDay int `json:"per_day" jsonschema:"posts a day on X and Reddit together, all computers together, 0 through 1000; 0 is no limit, and the sites follow the other rules"`
+}
+
+type PostLimitOutput struct {
+	Rule     PostLimitIO  `json:"rule" jsonschema:"in force today"`
+	Next     *PostLimitIO `json:"next,omitempty"`
+	NextFrom string       `json:"next_from,omitempty" jsonschema:"when the waiting limit starts"`
+}
+
+const postLimitNotes = "post_limit is how many social media posts the owner sees a day, X and Reddit and all computers together, counted in the browser; the day starts at 05:00. While it is on, those sites open during closed hours until the posts are seen; work, breaks and bedtime still close them, and apps on the phone stay closed. A higher limit, or none, waits until the next bedtime ends."
+
 type BlockingScheduleInput struct{}
 
 type BlockingScheduleOutput struct {
@@ -173,6 +186,7 @@ type BlockingScheduleOutput struct {
 	SettingsLock     LockOutput           `json:"settings_lock"`
 	Bedtime          BedtimeIO            `json:"bedtime" jsonschema:"in force today"`
 	Extension        ExtensionIO          `json:"extension" jsonschema:"in force today"`
+	PostLimit        PostLimitOutput      `json:"post_limit"`
 	Budget           BudgetScheduleOutput `json:"budget"`
 	// Earn is the earned-distraction and pomodoro settings in force, and
 	// the looser ones waiting for the next day.
@@ -221,6 +235,7 @@ type SetBlockingScheduleInput struct {
 	SettingsLock        *SettingsLockIO `json:"settings_lock,omitempty" jsonschema:"the whole settings lock; replaces the current one"`
 	Bedtime             *BedtimeIO      `json:"bedtime,omitempty" jsonschema:"bed hours; replaces the current ones"`
 	Extension           *ExtensionIO    `json:"extension,omitempty" jsonschema:"the browser extension rule; replaces the current one"`
+	PostLimit           *PostLimitIO    `json:"post_limit,omitempty" jsonschema:"social media posts a day; replaces the current limit"`
 	Budget              *BudgetIO       `json:"budget,omitempty" jsonschema:"the whole distraction budget; replaces the current one. Asking less in any way waits for the next day and opens a loophole case"`
 	Earn                *policy.Earn    `json:"earn,omitempty" jsonschema:"the whole earned-distraction and pomodoro settings (tasks-and-pomodoro.md); replaces the current ones. While enabled it replaces the budget, doors and the old planning. Asking less waits for the next day"`
 	Reason              string          `json:"reason" jsonschema:"the owner's words where possible"`
@@ -263,7 +278,7 @@ func scheduleOutput(ctx context.Context, repository store.Repository, config pol
 		return BlockingScheduleOutput{}, err
 	}
 	output := BlockingScheduleOutput{ClosedByDefault: config.ClosedByDefault, DistractionTimes: []WindowIO{}, OpenAddresses: []string{}, Openings: []OpeningOutput{},
-		LockUntilPlanned: config.PlanGate.FromWake, Essentials: []string{}, Timezone: config.Timezone, Notes: scheduleNotes + " " + openingNotes + " " + lockNotes}
+		LockUntilPlanned: config.PlanGate.FromWake, Essentials: []string{}, Timezone: config.Timezone, Notes: scheduleNotes + " " + openingNotes + " " + lockNotes + " " + postLimitNotes}
 	labels, err := repository.ListActivityLabels(ctx)
 	if err != nil {
 		return BlockingScheduleOutput{}, err
@@ -315,6 +330,11 @@ func scheduleOutput(ctx context.Context, repository store.Repository, config pol
 	bedtime := config.BedtimeAt(now)
 	output.Bedtime = BedtimeIO{Enabled: bedtime.Enabled, Start: bedtime.Start, End: bedtime.End, WindDownMinutes: bedtime.WindDownMinutes}
 	output.Extension = ExtensionIO(config.ExtensionRuleAt(now))
+	output.PostLimit.Rule = PostLimitIO(config.PostLimitAt(now))
+	if config.PostLimitNext != nil && !policy.Started(config.Timezone, config.PostLimitNextFrom, now) {
+		next := PostLimitIO(*config.PostLimitNext)
+		output.PostLimit.Next, output.PostLimit.NextFrom = &next, config.PostLimitNextFrom
+	}
 	output.Budget.Rule = BudgetIO(config.BudgetAt(now))
 	output.Earn = config.EarnAt(now).Filled()
 	if config.EarnNext != nil && !policy.Started(config.Timezone, config.EarnNextFrom, now) {
@@ -344,7 +364,7 @@ func scheduleOutput(ctx context.Context, repository store.Repository, config pol
 func addScheduleTools(server *mcp.Server, repository store.Repository, now func() time.Time) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "blocking_schedule",
-		Description: "When distractions are closed: the closed-by-default switch, the daily distraction times, pages kept open, openings in force or waiting, the opening rule, the morning code rule, and the outside rule with today's time outside. " + scheduleNotes + " " + outsideNotes + " " + openingNotes + " " + lockNotes,
+		Description: "When distractions are closed: the closed-by-default switch, the daily distraction times, pages kept open, openings in force or waiting, the opening rule, the morning code rule, and the outside rule with today's time outside. " + scheduleNotes + " " + outsideNotes + " " + openingNotes + " " + lockNotes + " " + postLimitNotes,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ BlockingScheduleInput) (*mcp.CallToolResult, BlockingScheduleOutput, error) {
 		config := policy.Config{}
 		stored, err := repository.LatestPolicy(ctx)
@@ -359,7 +379,7 @@ func addScheduleTools(server *mcp.Server, repository store.Repository, now func(
 	})
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "set_blocking_schedule",
-		Description: "Turn closed-by-default on or off, set the daily distraction times, change which pages stay open, or set the outside, opening or morning rule or the distraction budget. " + scheduleNotes + " " + outsideNotes + " " + openingNotes + " " + lockNotes + " " + approvalRule,
+		Description: "Turn closed-by-default on or off, set the daily distraction times, change which pages stay open, or set the outside, opening or morning rule or the distraction budget. " + scheduleNotes + " " + outsideNotes + " " + openingNotes + " " + lockNotes + " " + postLimitNotes + " " + approvalRule,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input SetBlockingScheduleInput) (*mcp.CallToolResult, SetBlockingScheduleOutput, error) {
 		change := store.ScheduleChange{ClosedByDefault: input.ClosedByDefault, AddOpenAddresses: input.AddOpenAddresses, RemoveOpenAddresses: input.RemoveOpenAddresses}
 		if input.DistractionTimes != nil {
@@ -379,6 +399,9 @@ func addScheduleTools(server *mcp.Server, repository store.Repository, now func(
 		if extension := input.Extension; extension != nil {
 			change.Extension = (*policy.ExtensionRule)(extension)
 		}
+		if limit := input.PostLimit; limit != nil {
+			change.PostLimit = (*policy.PostLimit)(limit)
+		}
 		if bedtime := input.Bedtime; bedtime != nil {
 			change.Bedtime = &policy.Bedtime{Enabled: bedtime.Enabled, Start: bedtime.Start, End: bedtime.End, WindDownMinutes: bedtime.WindDownMinutes}
 		}
@@ -393,7 +416,7 @@ func addScheduleTools(server *mcp.Server, repository store.Repository, now func(
 			change.Budget = (*policy.Budget)(rule)
 		}
 		change.Earn = input.Earn
-		if change.ClosedByDefault == nil && change.DistractionTimes == nil && change.LockUntilPlanned == nil && change.Outside == nil && change.OpeningRule == nil && change.Morning == nil && change.SettingsLock == nil && change.Bedtime == nil && change.Extension == nil && change.Budget == nil && change.Earn == nil && len(change.AddOpenAddresses)+len(change.RemoveOpenAddresses) == 0 {
+		if change.ClosedByDefault == nil && change.DistractionTimes == nil && change.LockUntilPlanned == nil && change.Outside == nil && change.OpeningRule == nil && change.Morning == nil && change.SettingsLock == nil && change.Bedtime == nil && change.Extension == nil && change.PostLimit == nil && change.Budget == nil && change.Earn == nil && len(change.AddOpenAddresses)+len(change.RemoveOpenAddresses) == 0 {
 			return nil, SetBlockingScheduleOutput{}, errors.New("nothing to change")
 		}
 		if change.LockUntilPlanned != nil && *change.LockUntilPlanned {

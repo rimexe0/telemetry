@@ -575,3 +575,22 @@ func TestWhatOwnerIsDoingShowsTheLatestReading(t *testing.T) {
 		t.Fatal("too many hours must be refused")
 	}
 }
+
+func TestScheduleToolSetsPostsADay(t *testing.T) {
+	repository := &planningRepository{}
+	session := connectPlanning(t, repository, time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC))
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "set_blocking_schedule", Arguments: map[string]any{
+		"post_limit": map[string]any{"per_day": 100}, "reason": "100 posts a day for all social media in total"}})
+	if err != nil || result.IsError {
+		t.Fatalf("set_blocking_schedule = %+v, %v", result, err)
+	}
+	if limit := repository.schedule.PostLimit; limit == nil || limit.PerDay != 100 || repository.schedule.ClosedByDefault != nil {
+		t.Fatalf("change = %+v", repository.schedule)
+	}
+	encoded, _ := json.Marshal(result.StructuredContent)
+	var schedule SetBlockingScheduleOutput
+	json.Unmarshal(encoded, &schedule)
+	if !strings.Contains(schedule.Schedule.Notes, "post_limit") {
+		t.Error("the notes do not explain post_limit")
+	}
+}

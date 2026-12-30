@@ -109,6 +109,7 @@
     {/if}
     <p class="muted small">Distraction times themselves are set through the assistant.</p>
   {:else if part === 'distractions'}
+    <div class="card"><SettingsLock part="posts" /></div>
     <div class="card"><BlockedApps /></div>
     <div class="card"><ActivityLabels /></div>
     <div class="card"><SettingsLock part="extension" /></div>

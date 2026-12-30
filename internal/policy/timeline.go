@@ -122,7 +122,7 @@ func Timeline(config Config, version int64, facts Facts, from, to time.Time) []S
 				}
 			}
 		}
-		for _, date := range []string{config.OutsideNextFrom, config.MorningNextFrom, config.BedtimeNextFrom, config.ExtensionNextFrom, config.BudgetNextFrom, config.EarnNextFrom} {
+		for _, date := range []string{config.OutsideNextFrom, config.MorningNextFrom, config.BedtimeNextFrom, config.ExtensionNextFrom, config.PostLimitNextFrom, config.BudgetNextFrom, config.EarnNextFrom} {
 			if date == "" {
 				continue
 			}
@@ -132,6 +132,12 @@ func Timeline(config Config, version int64, facts Facts, from, to time.Time) []S
 				add(t)
 			} else if t, err := time.ParseInLocation("2006-01-02", date, location); err == nil {
 				add(t)
+			}
+		}
+		// The day's posts start again in the morning.
+		if config.PostLimit.PerDay > 0 || config.PostLimitNext != nil {
+			for day := from.In(location); !day.After(to); day = day.AddDate(0, 0, 1) {
+				add(time.Date(day.Year(), day.Month(), day.Day(), 0, postDayStart, 0, 0, location))
 			}
 		}
 		if config.ClosedByDefault {

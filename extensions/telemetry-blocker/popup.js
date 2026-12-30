@@ -17,6 +17,8 @@ fetch("http://127.0.0.1:5600/api/telemetry/status", { cache: "no-store" })
     }
     mode.textContent = status.mode || "Telemetry";
     reason.textContent = status.reason || "";
+    const posts = document.getElementById("posts");
+    if (status.posts) posts.textContent = `${status.posts.left} of ${status.posts.per_day} posts left today on X and Reddit.`;
     if (status.block_all) {
       detail.textContent = "All sites except essentials and the Telemetry panel are closed right now.";
     } else if (status.blocking_sites.length > 0) {

@@ -210,6 +210,11 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 		return nil, err
 	}
 	step("budget")
+	posts, err := s.postsSeenNow(ctx, decision.Posts)
+	if err != nil {
+		return nil, err
+	}
+	step("posts")
 	var earnPart any
 	var earnBody any
 	if config.EarnAt(now).Enabled {
@@ -235,6 +240,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 		"fingerprint":  nowFingerprint(printDecision, printTimeline, task, facts.PlanExists, openFollowUps, budgetPrint(budgetResult.State), earnPart),
 		"earn":         earnBody,
 		"budget":       budgetResult.State,
+		"posts_seen":   posts,
 		"generated_at": now,
 		"tracking":     tracking,
 		"tasks":        tasks,

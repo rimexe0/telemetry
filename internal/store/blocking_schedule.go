@@ -44,6 +44,8 @@ type ScheduleChange struct {
 	Bedtime      *policy.Bedtime      `json:"bedtime,omitempty"`
 	// Extension replaces the rule that hides browsers without the extension.
 	Extension *policy.ExtensionRule `json:"extension,omitempty"`
+	// PostLimit replaces how many social media posts a day may be seen.
+	PostLimit *policy.PostLimit `json:"post_limit,omitempty"`
 	// Budget replaces the distraction budget's settings; asking less waits
 	// for the next day and is a loosening like any other.
 	Budget *policy.Budget `json:"budget,omitempty"`
@@ -102,6 +104,7 @@ func scheduleLoosens(config policy.Config, change ScheduleChange, now time.Time)
 		change.SettingsLock != nil && config.SettingsLockAt(now).Looser(*change.SettingsLock) ||
 		change.Bedtime != nil && config.BedtimeAt(now).Looser(*change.Bedtime) ||
 		change.Extension != nil && config.ExtensionRuleAt(now).Looser(*change.Extension) ||
+		change.PostLimit != nil && config.PostLimitAt(now).Looser(*change.PostLimit) ||
 		change.Budget != nil && config.BudgetAt(now).Looser(*change.Budget) ||
 		change.Earn != nil && config.EarnAt(now).Looser(*change.Earn)
 }
@@ -154,7 +157,8 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	before := map[string]any{
 		"outside": config.OutsideAt(now), "opening_rule": config.OpeningRuleAt(now), "morning": config.MorningAt(now),
 		"settings_lock": config.SettingsLockAt(now), "bedtime": config.BedtimeAt(now), "extension": config.ExtensionRuleAt(now),
-		"budget": config.BudgetAt(now), "earn": config.EarnAt(now),
+		"post_limit": config.PostLimitAt(now),
+		"budget":     config.BudgetAt(now), "earn": config.EarnAt(now),
 	}
 	// A correction applies at once only when it asks no less than the rule
 	// in force before the last change.
@@ -169,6 +173,8 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 		switch name {
 		case "extension":
 			return noLooser(raw, change.Extension, policy.ExtensionRule.Looser)
+		case "post_limit":
+			return noLooser(raw, change.PostLimit, policy.PostLimit.Looser)
 		case "outside":
 			return noLooser(raw, change.Outside, policy.OutsideRule.Looser)
 		case "opening_rule":
@@ -256,6 +262,16 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 		extension = *change.Extension
 	}
 	config = config.WithExtensionRule(extension, now)
+	postLimit := config.PostLimitAt(now)
+	if change.PostLimit != nil {
+		replaced := postLimit
+		previous.PostLimit = &replaced
+		if err := change.PostLimit.Normalize(); err != nil {
+			return ScheduleChange{}, config, 0, fmt.Errorf("%w: %s", ErrInvalidAgentChange, err)
+		}
+		postLimit = *change.PostLimit
+	}
+	config = config.WithPostLimit(postLimit, now)
 	budgetRule := config.BudgetAt(now)
 	if change.Budget != nil {
 		replaced := budgetRule
@@ -289,6 +305,9 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	if change.Extension != nil && (immediate || correcting("extension")) {
 		config.Extension, config.ExtensionNext, config.ExtensionNextFrom = *change.Extension, nil, ""
 	}
+	if change.PostLimit != nil && (immediate || correcting("post_limit")) {
+		config.PostLimit, config.PostLimitNext, config.PostLimitNextFrom = *change.PostLimit, nil, ""
+	}
 	if change.Outside != nil && (immediate || correcting("outside")) {
 		config.Outside, config.OutsideNext, config.OutsideNextFrom = *change.Outside, nil, ""
 	}
@@ -308,7 +327,7 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	// before) asks no less than before, so it opens no loophole case.
 	if loosens && !immediate {
 		others := change
-		others.Outside, others.OpeningRule, others.Morning, others.SettingsLock, others.Bedtime, others.Extension, others.Budget, others.Earn = nil, nil, nil, nil, nil, nil, nil, nil
+		others.Outside, others.OpeningRule, others.Morning, others.SettingsLock, others.Bedtime, others.Extension, others.PostLimit, others.Budget, others.Earn = nil, nil, nil, nil, nil, nil, nil, nil, nil
 		onlyCorrections := !scheduleLoosens(original, others, now)
 		check := func(name string, loosened bool) {
 			if loosened && !correcting(name) {
@@ -321,6 +340,7 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 		check("settings_lock", change.SettingsLock != nil && original.SettingsLockAt(now).Looser(*change.SettingsLock))
 		check("bedtime", change.Bedtime != nil && original.BedtimeAt(now).Looser(*change.Bedtime))
 		check("extension", change.Extension != nil && original.ExtensionRuleAt(now).Looser(*change.Extension))
+		check("post_limit", change.PostLimit != nil && original.PostLimitAt(now).Looser(*change.PostLimit))
 		check("budget", change.Budget != nil && original.BudgetAt(now).Looser(*change.Budget))
 		check("earn", change.Earn != nil && original.EarnAt(now).Looser(*change.Earn))
 		loosens = !onlyCorrections
@@ -328,7 +348,8 @@ func applyScheduleTx(ctx context.Context, tx pgx.Tx, change ScheduleChange, note
 	after := map[string]any{
 		"outside": config.OutsideAt(now), "opening_rule": config.OpeningRuleAt(now), "morning": config.MorningAt(now),
 		"settings_lock": config.SettingsLockAt(now), "bedtime": config.BedtimeAt(now), "extension": config.ExtensionRuleAt(now),
-		"budget": config.BudgetAt(now), "earn": config.EarnAt(now),
+		"post_limit": config.PostLimitAt(now),
+		"budget":     config.BudgetAt(now), "earn": config.EarnAt(now),
 	}
 	for name := range before {
 		if !reflect.DeepEqual(before[name], after[name]) {
@@ -423,6 +444,7 @@ func describeSchedule(change ScheduleChange, immediate bool) string {
 	add(change.SettingsLock != nil, "settings lock")
 	add(change.Bedtime != nil, "bedtime")
 	add(change.Extension != nil, "browser extension rule")
+	add(change.PostLimit != nil, "posts a day")
 	add(change.Budget != nil, "distraction budget")
 	text := "loosened: " + strings.Join(parts, ", ")
 	if immediate {
@@ -445,6 +467,7 @@ func waitingRules(config policy.Config, now time.Time) map[string]string {
 	add(config.SettingsLockNext != nil, "settings_lock", config.SettingsLockNextFrom)
 	add(config.BedtimeNext != nil, "bedtime", config.BedtimeNextFrom)
 	add(config.ExtensionNext != nil, "extension", config.ExtensionNextFrom)
+	add(config.PostLimitNext != nil, "post_limit", config.PostLimitNextFrom)
 	add(config.BudgetNext != nil, "budget", config.BudgetNextFrom)
 	return waits
 }
