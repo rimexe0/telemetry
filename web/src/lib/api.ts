@@ -987,10 +987,10 @@ export async function newMorningCode(): Promise<{ address: string; image: string
 }
 
 export type Window = { start: string; end: string };
-export type SettingsLock = { enabled: boolean; windows?: Window[]; pin_windows?: Window[]; unlock_minutes?: number };
+export type SettingsLock = { enabled: boolean; windows?: Window[]; pin_windows?: Window[]; unlock_minutes?: number; wait_minutes?: number };
 export type Bedtime = { enabled: boolean; start?: string; end?: string; wind_down_minutes?: number };
 export type ExtensionRule = { enabled: boolean; quiet_seconds?: number };
-export type LockState = { locked: boolean; until?: string; unlocked_until?: string; pin_set: boolean; pin_open: boolean; tries_left: number };
+export type LockState = { locked: boolean; until?: string; unlocked_until?: string; waited?: boolean; opens_at?: string; pin_set: boolean; pin_open: boolean; tries_left: number };
 export type LockResponse = {
   lock: SettingsLock; lock_next?: SettingsLock; lock_next_from?: string;
   bedtime: Bedtime; bedtime_next?: Bedtime; bedtime_next_from?: string; state: LockState;
@@ -1037,6 +1037,12 @@ export async function unlockWithPin(pin: string): Promise<string> {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin })
   });
   return result.unlocked_until;
+}
+
+/** Starts the wait after which the lock opens by itself; asking again changes nothing. */
+export async function askToUnlock(): Promise<string> {
+  const result = await request<{ opens_at: string }>('/v1/lock/ask', { method: 'POST' });
+  return result.opens_at;
 }
 
 /** Which changed rules would only start on a later day, without saving. */

@@ -56,8 +56,14 @@ type SettingsLockState struct {
 	// Until is when the lock time ends; nil for a lock at all times.
 	Until         *time.Time `json:"until,omitempty"`
 	UnlockedUntil *time.Time `json:"unlocked_until,omitempty"`
-	PinSet        bool       `json:"pin_set"`
-	PinOpen       bool       `json:"pin_open"`
+	// Waited is true when the lock is open because the owner waited, not by
+	// the PIN: then loosening is accepted, but rules that wait for the next
+	// day still do.
+	Waited bool `json:"waited,omitempty"`
+	// OpensAt is when the lock opens by itself, once the owner asked.
+	OpensAt *time.Time `json:"opens_at,omitempty"`
+	PinSet  bool       `json:"pin_set"`
+	PinOpen bool       `json:"pin_open"`
 	// TriesLeft is how many wrong PINs may still be entered before tries
 	// stop for a while.
 	TriesLeft int `json:"tries_left"`
@@ -70,10 +76,19 @@ func lockState(ctx context.Context, q rowQuerier, config policy.Config, now time
 		state.Until = &until
 	}
 	var unlocked time.Time
-	err := q.QueryRow(ctx, `SELECT until FROM settings_unlocks WHERE until > $1 AND unlocked_at <= $1 ORDER BY until DESC LIMIT 1`, now).Scan(&unlocked)
+	// One by the PIN counts before one that was waited for.
+	err := q.QueryRow(ctx, `SELECT until, waited FROM settings_unlocks WHERE until > $1 AND unlocked_at <= $1 ORDER BY waited, until DESC LIMIT 1`, now).Scan(&unlocked, &state.Waited)
 	switch {
 	case err == nil:
 		state.UnlockedUntil = &unlocked
+	case !errors.Is(err, pgx.ErrNoRows):
+		return state, err
+	}
+	var opens time.Time
+	err = q.QueryRow(ctx, `SELECT unlocked_at FROM settings_unlocks WHERE waited AND unlocked_at > $1 ORDER BY unlocked_at LIMIT 1`, now).Scan(&opens)
+	switch {
+	case err == nil:
+		state.OpensAt = &opens
 	case !errors.Is(err, pgx.ErrNoRows):
 		return state, err
 	}
@@ -100,8 +115,22 @@ func lockedError(config policy.Config, state SettingsLockState) error {
 	if state.Until != nil {
 		message += " (locked until " + state.Until.In(location).Format("15:04") + ")"
 	}
-	message += "; only the PIN, entered in the panel by the person who holds it, opens the lock"
-	if windows := config.SettingsLockAt(time.Now()).PinWindows; len(windows) > 0 {
+	lock := config.SettingsLockAt(time.Now())
+	switch {
+	case state.OpensAt != nil:
+		message += "; the owner asked for it to open, and it does at " + state.OpensAt.In(location).Format("15:04")
+	case lock.WaitMinutes > 0:
+		message += fmt.Sprintf("; it opens %d minutes after the owner asks for it, in the phone app or the panel", lock.WaitMinutes)
+	}
+	if !state.PinSet {
+		return fmt.Errorf("%w: %s", ErrSettingsLocked, message)
+	}
+	if lock.WaitMinutes > 0 {
+		message += "; or at once with the PIN, entered by the person who holds it"
+	} else {
+		message += "; only the PIN, entered in the panel by the person who holds it, opens the lock"
+	}
+	if windows := lock.PinWindows; len(windows) > 0 {
 		times := []string{}
 		for _, window := range windows {
 			times = append(times, window.Start+"–"+window.End)
@@ -113,7 +142,8 @@ func lockedError(config policy.Config, state SettingsLockState) error {
 
 // refuseIfLocked returns ErrSettingsLocked when a change loosens blocking
 // while the lock holds. It also reports whether the PIN has unlocked the
-// settings, when changes apply at once instead of waiting a day.
+// settings, when changes apply at once instead of waiting a day. A lock
+// opened by waiting does not: that would turn a day's wait into an hour's.
 func refuseIfLocked(ctx context.Context, q rowQuerier, loosens bool) (bool, error) {
 	config, err := latestConfig(ctx, q)
 	if err != nil {
@@ -126,7 +156,7 @@ func refuseIfLocked(ctx context.Context, q rowQuerier, loosens bool) (bool, erro
 	if loosens && state.Locked {
 		return false, lockedError(config, state)
 	}
-	return state.UnlockedUntil != nil, nil
+	return state.UnlockedUntil != nil && !state.Waited, nil
 }
 
 // SettingsLock returns where the settings lock stands now.
@@ -251,4 +281,41 @@ func (p *Postgres) UnlockSettings(ctx context.Context, pin string) (time.Time, e
 		return time.Time{}, err
 	}
 	return until, tx.Commit(ctx)
+}
+
+// AskToUnlock starts the wait after which the settings lock opens by itself
+// for its unlock minutes, and returns when that is. Asked again while it
+// waits or is open, nothing changes: asking twice neither shortens nor
+// restarts it.
+func (p *Postgres) AskToUnlock(ctx context.Context) (opens, until time.Time, err error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return opens, until, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `LOCK TABLE settings_unlocks IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return opens, until, err
+	}
+	config, err := latestConfig(ctx, tx)
+	if err != nil {
+		return opens, until, err
+	}
+	now := time.Now().UTC()
+	lock := config.SettingsLockAt(now)
+	if !lock.Enabled {
+		return opens, until, fmt.Errorf("%w: the settings lock is off", ErrSettingsLocked)
+	}
+	if lock.WaitMinutes == 0 {
+		return opens, until, fmt.Errorf("%w: this lock opens only with the PIN", ErrSettingsLocked)
+	}
+	err = tx.QueryRow(ctx, `SELECT unlocked_at, until FROM settings_unlocks WHERE waited AND until > $1 ORDER BY unlocked_at LIMIT 1`, now).Scan(&opens, &until)
+	if err == nil || !errors.Is(err, pgx.ErrNoRows) {
+		return opens, until, err
+	}
+	opens = now.Add(time.Duration(lock.WaitMinutes) * time.Minute)
+	until = opens.Add(time.Duration(lock.UnlockMinutes) * time.Minute)
+	if _, err := tx.Exec(ctx, `INSERT INTO settings_unlocks (unlocked_at, until, waited) VALUES ($1, $2, true)`, opens, until); err != nil {
+		return opens, until, err
+	}
+	return opens, until, tx.Commit(ctx)
 }

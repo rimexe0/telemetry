@@ -103,7 +103,20 @@ data class LockView(
     val triesLeft: Int,
     val extensionEnabled: Boolean,
     val extensionQuietSeconds: Int,
-)
+    /** Minutes after asking that the lock also opens without the PIN; 0 when only the PIN opens it. */
+    val waitMinutes: Int = 0,
+    /** Open because the owner waited: rules that wait for the next day still do. */
+    val waited: Boolean = false,
+    /** When it opens by itself, once asked. */
+    val opensAt: Instant? = null,
+) {
+    /** The lock as the server takes it, opening [minutes] after it is asked to; 0 switches it off. */
+    fun withWait(minutes: Int): JSONObject {
+        fun clocks(windows: List<ClockWindow>) = JSONArray(windows.map { JSONObject().put("start", it.start).put("end", it.end) })
+        return JSONObject().put("enabled", minutes > 0).put("unlock_minutes", unlockMinutes).put("wait_minutes", minutes)
+            .put("windows", clocks(windows)).put("pin_windows", clocks(pinWindows))
+    }
+}
 
 data class LabelView(val kind: String, val match: String, val label: String)
 
@@ -173,6 +186,9 @@ object SettingsRules {
             triesLeft = state.optInt("tries_left"),
             extensionEnabled = extension.optBoolean("enabled"),
             extensionQuietSeconds = extension.optInt("quiet_seconds"),
+            waitMinutes = lock.optInt("wait_minutes"),
+            waited = state.optBoolean("waited"),
+            opensAt = instant(state.optString("opens_at")),
         )
     }.getOrNull()
 
@@ -250,6 +266,7 @@ object SettingsRules {
     fun lockValue(lock: LockView?, zone: ZoneId): String {
         lock ?: return ""
         lock.unlockedUntil?.let { return "Open until ${BudgetText.clock(it, zone)}" }
+        if (lock.locked && lock.opensAt != null) return "Opens at ${BudgetText.clock(lock.opensAt, zone)}"
         if (lock.locked) return lock.until?.let { "Locked until ${BudgetText.clock(it, zone)}" } ?: "Locked"
         return if (lock.enabled) "On" else "Off"
     }
@@ -333,6 +350,7 @@ data class SettingsChange(val id: Long, val kind: String, val payload: JSONObjec
         const val BUDGET = "budget"
         const val BEDTIME = "bedtime"
         const val EARN = "earn"
+        const val LOCK = "lock"
     }
 }
 

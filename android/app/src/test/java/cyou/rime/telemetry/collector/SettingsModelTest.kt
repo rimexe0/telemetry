@@ -94,6 +94,25 @@ class SettingsModelTest {
     }
 
     @Test
+    fun aLockThatOpensAfterAnHourSaysWhen() {
+        fun lock(rule: String, state: String) = SettingsRules.lock("{\"lock\":{$rule},\"state\":{$state}}")!!
+        val asked = lock(""""enabled":true,"unlock_minutes":15,"wait_minutes":60""", """"locked":true,"opens_at":"2026-12-31T08:05:00Z","pin_set":false""")
+        assertEquals(60, asked.waitMinutes)
+        assertEquals("Opens at 11:05", SettingsRules.lockValue(asked, zone))
+        val open = lock(""""enabled":true,"unlock_minutes":15,"wait_minutes":60""", """"locked":false,"waited":true,"unlocked_until":"2026-12-31T08:20:00Z"""")
+        assertTrue(open.waited)
+        assertEquals("Open until 11:20", SettingsRules.lockValue(open, zone))
+        // Switched on it keeps the times that were set; switched off it is off.
+        val before = lock(""""enabled":false,"unlock_minutes":20,"windows":[{"start":"22:00","end":"06:00"}]""", """"locked":false""")
+        val on = before.withWait(60)
+        assertTrue(on.getBoolean("enabled"))
+        assertEquals(60, on.getInt("wait_minutes"))
+        assertEquals(20, on.getInt("unlock_minutes"))
+        assertEquals("22:00", on.getJSONArray("windows").getJSONObject(0).getString("start"))
+        assertFalse(asked.withWait(0).getBoolean("enabled"))
+    }
+
+    @Test
     fun eachRowShowsItsValue() {
         val policy = SettingsRules.policy("""{"policy":{"id":3,"config":{"timezone":"Europe/Istanbul","closed_by_default":true,
             "distraction_times":[{"start":"19:00","end":"22:00"}],

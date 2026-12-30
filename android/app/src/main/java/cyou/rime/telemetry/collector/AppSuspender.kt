@@ -1,6 +1,7 @@
 package cyou.rime.telemetry.collector
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 
 /**
@@ -51,18 +52,35 @@ object AppSuspender {
         return true
     }
 
-    /** Brings the suspended set in line with the decision in force. */
+    /** The apps that should be gray on this phone now. */
+    fun wantedNow(context: Context, decision: BlockDecision?): Set<String> = if (enabled(context)) {
+        wanted(decision, { installed(context, it) }, PolicyEvents.systemSafe(context), context.packageName)
+    } else {
+        emptySet()
+    }
+
+    /** Which of [packages] Android itself shows as suspended. */
+    fun gray(context: Context, packages: Set<String>): Set<String> = packages.filterTo(mutableSetOf()) { pkg ->
+        runCatching { context.packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SUSPENDED != 0 }.getOrDefault(false)
+    }
+
+    /**
+     * Brings the suspended set in line with the decision in force. Android's
+     * command says it worked also when an app stayed as it was, so what is
+     * gray is read back from Android and never taken for granted.
+     */
+    @Synchronized
     fun reconcile(context: Context, decision: BlockDecision?) {
         val preferences = prefs(context)
-        val current = preferences.getStringSet(KEY_SUSPENDED, emptySet()).orEmpty()
-        val wanted = if (enabled(context)) {
-            wanted(decision, { installed(context, it) }, PolicyEvents.systemSafe(context), context.packageName)
-        } else {
-            emptySet()
-        }
+        val before = preferences.getStringSet(KEY_SUSPENDED, emptySet()).orEmpty()
+        val current = gray(context, before)
+        val wanted = wantedNow(context, decision)
         val message = decision?.reason?.takeIf { wanted.isNotEmpty() } ?: ""
         val plan = plan(wanted, current, message, preferences.getString(KEY_MESSAGE, null))
-        if (plan.suspend.isEmpty() && plan.unsuspend.isEmpty()) return
+        if (plan.suspend.isEmpty() && plan.unsuspend.isEmpty()) {
+            if (current != before) preferences.edit().putStringSet(KEY_SUSPENDED, current).apply()
+            return
+        }
         var suspended = current
         var error: String? = null
         if (plan.unsuspend.isNotEmpty()) {
@@ -75,12 +93,14 @@ object AppSuspender {
         }
         if (plan.suspend.isNotEmpty()) {
             val dialog = "Closed during ${NowModel.modeLabel(decision?.mode ?: "")}. $message".trim()
-            if (runRoot("pm suspend --dialogMessage ${quote(dialog)} ${plan.suspend.joinToString(" ")}") == 0) {
-                suspended = suspended + plan.suspend
-                PolicyEvents.record(context, "android.policy_suspend", "suspend:${System.currentTimeMillis()}", decision, mapOf("packages" to plan.suspend.joinToString(",")))
-            } else {
-                error = "Could not suspend ${plan.suspend.joinToString()}; the block screen still applies."
+            runRoot("pm suspend --dialogMessage ${quote(dialog)} ${plan.suspend.joinToString(" ")}")
+            val done = gray(context, plan.suspend)
+            suspended = suspended + done
+            if (done.isNotEmpty()) {
+                PolicyEvents.record(context, "android.policy_suspend", "suspend:${System.currentTimeMillis()}", decision, mapOf("packages" to done.joinToString(",")))
             }
+            val failed = plan.suspend - done
+            if (failed.isNotEmpty()) error = "Android did not gray out ${failed.joinToString()}; the block screen still closes it."
         }
         preferences.edit().putStringSet(KEY_SUSPENDED, suspended).putString(KEY_MESSAGE, message).putString(KEY_ERROR, error).apply()
     }

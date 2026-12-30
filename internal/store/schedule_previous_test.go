@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -19,6 +20,8 @@ type scheduleTx struct {
 	pgx.Tx
 	config        []byte
 	unlockedUntil *time.Time
+	// waited marks that unlock as one the owner waited for.
+	waited bool
 }
 
 type scheduleRow struct {
@@ -57,11 +60,13 @@ func (tx *scheduleTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row 
 	switch {
 	case strings.HasPrefix(sql, `SELECT config FROM policy_versions`):
 		return scheduleRow{values: []any{tx.config}}
-	case strings.HasPrefix(sql, `SELECT until FROM settings_unlocks`):
+	case strings.HasPrefix(sql, `SELECT until, waited FROM settings_unlocks`):
 		if tx.unlockedUntil == nil {
 			return scheduleRow{err: pgx.ErrNoRows}
 		}
-		return scheduleRow{values: []any{*tx.unlockedUntil}}
+		return scheduleRow{values: []any{*tx.unlockedUntil, tx.waited}}
+	case strings.HasPrefix(sql, `SELECT unlocked_at FROM settings_unlocks WHERE waited`):
+		return scheduleRow{err: pgx.ErrNoRows}
 	case strings.HasPrefix(sql, `SELECT EXISTS (SELECT 1 FROM settings_pin`):
 		return scheduleRow{values: []any{true}}
 	case strings.HasPrefix(sql, `SELECT count(*) FROM settings_pin_tries`):
@@ -120,5 +125,39 @@ func TestScheduleChangeLogsTheRulesItReplaced(t *testing.T) {
 	}
 	if previous.Morning == nil || *previous.Morning != before.Morning {
 		t.Errorf("previous morning = %+v, want %+v", previous.Morning, before.Morning)
+	}
+}
+
+// A lock the owner waited an hour for lets a loosening in, but must not turn
+// the wait for the next day into that hour: only the PIN does.
+func TestALockOpenedByWaitingKeepsTheNextDayRules(t *testing.T) {
+	before := policy.Config{
+		Timezone: "Europe/Istanbul", ClosedByDefault: true,
+		SettingsLock: policy.SettingsLock{Enabled: true, UnlockMinutes: 15, WaitMinutes: 60},
+		PostLimit:    policy.PostLimit{PerDay: 100},
+	}
+	raw, err := json.Marshal(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlocked := time.Now().UTC().Add(10 * time.Minute)
+	off := false
+	change := ScheduleChange{ClosedByDefault: &off, SettingsLock: &policy.SettingsLock{}, PostLimit: &policy.PostLimit{}}
+	for _, waited := range []bool{true, false} {
+		tx := &scheduleTx{config: raw, unlockedUntil: &unlocked, waited: waited}
+		_, config, _, err := applyScheduleTx(context.Background(), tx, change, "open")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if config.ClosedByDefault {
+			t.Errorf("waited %v: the change was not made", waited)
+		}
+		if now := time.Now(); config.SettingsLockAt(now).Enabled != waited || (config.PostLimitAt(now).PerDay == 100) != waited {
+			t.Errorf("waited %v: lock %v, posts %v", waited, config.SettingsLockAt(now).Enabled, config.PostLimitAt(now).PerDay)
+		}
+	}
+	// Not opened yet: refused, and it says how it opens.
+	if _, _, _, err := applyScheduleTx(context.Background(), &scheduleTx{config: raw}, change, "open"); !errors.Is(err, ErrSettingsLocked) || !strings.Contains(err.Error(), "60 minutes after the owner asks") {
+		t.Errorf("while locked: %v", err)
 	}
 }

@@ -40,6 +40,7 @@ const openingNotes = "opening_rule is the owner's: an opening starts wait_minute
 const lockNotes = "settings_lock is the owner's: during its windows (none means always) nothing that loosens blocking is accepted from you or the panel, " +
 	"including openings, labels that stop being distractions or become essential, unblocking apps, reverting stricter changes, and loosening any rule. " +
 	"Only a PIN held by someone else, entered in the panel during pin_windows, lifts it for unlock_minutes; you never ask for, hold or enter the PIN. " +
+	"With wait_minutes set it also opens by itself that long after the owner asks for it in the phone app or the panel (state.opens_at); you cannot ask for them, and rules that wait for the next day still do. " +
 	"When a change is refused because of the lock, say so plainly and do not look for another way to the same result. " +
 	"bedtime closes only distractions during its hours; everything else on every device stays usable (owner 2026-11-30). " +
 	"extension hides (never quits) a browser on the Mac whose Telemetry extension has been quiet for quiet_seconds while sites are blocked; its Extensions page stays usable to switch the extension back on. Once on, the extension rule cannot be switched off by you or the panel (owner decision 2026-11-22); do not offer to."
@@ -80,7 +81,8 @@ type SettingsLockIO struct {
 	Enabled       bool       `json:"enabled"`
 	Windows       []WindowIO `json:"windows,omitempty" jsonschema:"when the lock holds; none means always"`
 	PinWindows    []WindowIO `json:"pin_windows,omitempty" jsonschema:"when the PIN is accepted; none means any time"`
-	UnlockMinutes int        `json:"unlock_minutes,omitempty" jsonschema:"how long the PIN lifts the lock, 1 through 240"`
+	UnlockMinutes int        `json:"unlock_minutes,omitempty" jsonschema:"how long the PIN, or waiting, lifts the lock, 1 through 240"`
+	WaitMinutes   int        `json:"wait_minutes,omitempty" jsonschema:"minutes after the owner asks that the lock also opens without the PIN, 0 through 1440; 0 means only the PIN opens it. Keep the current value unless the owner changes it"`
 }
 
 type BedtimeIO struct {
@@ -322,7 +324,7 @@ func scheduleOutput(ctx context.Context, repository store.Repository, config pol
 		output.Morning.ScannedAt = scanned.In(location).Format("15:04")
 	}
 	lock := config.SettingsLockAt(now)
-	output.SettingsLock.Rule = SettingsLockIO{Enabled: lock.Enabled, Windows: windowsIO(lock.Windows), PinWindows: windowsIO(lock.PinWindows), UnlockMinutes: lock.UnlockMinutes}
+	output.SettingsLock.Rule = SettingsLockIO{Enabled: lock.Enabled, Windows: windowsIO(lock.Windows), PinWindows: windowsIO(lock.PinWindows), UnlockMinutes: lock.UnlockMinutes, WaitMinutes: lock.WaitMinutes}
 	if output.SettingsLock.State, err = repository.SettingsLock(ctx); err != nil {
 		return BlockingScheduleOutput{}, err
 	}
@@ -394,7 +396,7 @@ func addScheduleTools(server *mcp.Server, repository store.Repository, now func(
 			change.OpeningRule = (*policy.OpeningRule)(rule)
 		}
 		if lock := input.SettingsLock; lock != nil {
-			change.SettingsLock = &policy.SettingsLock{Enabled: lock.Enabled, Windows: policyWindows(lock.Windows), PinWindows: policyWindows(lock.PinWindows), UnlockMinutes: lock.UnlockMinutes}
+			change.SettingsLock = &policy.SettingsLock{Enabled: lock.Enabled, Windows: policyWindows(lock.Windows), PinWindows: policyWindows(lock.PinWindows), UnlockMinutes: lock.UnlockMinutes, WaitMinutes: lock.WaitMinutes}
 		}
 		if extension := input.Extension; extension != nil {
 			change.Extension = (*policy.ExtensionRule)(extension)

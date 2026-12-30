@@ -39,6 +39,7 @@ func TestLooserSettingsLock(t *testing.T) {
 		{Enabled: true, Windows: []Window{{Start: "10:00", End: "18:00"}}, PinWindows: current.PinWindows, UnlockMinutes: 15},
 		{Enabled: true, Windows: current.Windows, UnlockMinutes: 15},
 		{Enabled: true, Windows: current.Windows, PinWindows: current.PinWindows, UnlockMinutes: 30},
+		{Enabled: true, Windows: current.Windows, PinWindows: current.PinWindows, UnlockMinutes: 15, WaitMinutes: 60},
 	} {
 		if !current.Looser(looser) {
 			t.Fatalf("not looser: %+v", looser)
@@ -47,6 +48,15 @@ func TestLooserSettingsLock(t *testing.T) {
 	stricter := SettingsLock{Enabled: true, Windows: append([]Window{{Start: "20:00", End: "23:00"}}, current.Windows...), PinWindows: current.PinWindows, UnlockMinutes: 10}
 	if current.Looser(stricter) {
 		t.Fatalf("stricter counted as looser: %+v", stricter)
+	}
+	hour := SettingsLock{Enabled: true, UnlockMinutes: 15, WaitMinutes: 60}
+	for wait, looser := range map[int]bool{0: false, 30: true, 60: false, 120: false} {
+		if next := (SettingsLock{Enabled: true, UnlockMinutes: 15, WaitMinutes: wait}); hour.Looser(next) != looser {
+			t.Errorf("from an hour to %d minutes: looser = %v", wait, !looser)
+		}
+	}
+	if (SettingsLock{Enabled: true, UnlockMinutes: 15, WaitMinutes: -1}).Normalize() == nil {
+		t.Error("a negative wait was accepted")
 	}
 }
 

@@ -20,6 +20,7 @@ enum class SettingsPage(val title: String) {
     TIMES("Distraction time, bedtime"),
     DISTRACTIONS("What counts as a distraction"),
     LOCK("Settings lock"),
+    SECURITY("Extra security"),
     DEVICES("Devices"),
     SOURCES("Data sources"),
     EARNING("Distractions"),
@@ -119,6 +120,9 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
     /** The earn settings (the config's `earn`), sent as the budget is: into the config as it is now. */
     fun saveEarn(earn: JSONObject) = change(SettingsChange.EARN, earn, "Distractions")
 
+    /** The settings lock, sent as the panel sends it. */
+    fun saveLock(lock: JSONObject) = change(SettingsChange.LOCK, JSONObject().put("lock", lock), "Settings lock")
+
     /**
      * Saved on the phone before this returns, so the screen can close at
      * once; sent now, or by the next screen that can reach the server.
@@ -201,6 +205,15 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
                 SendOutcome.Sent(if (from != null) "Saved. It starts at ${SettingsRules.waitStart(from, zone)}." else "Saved.")
             }
         }
+        SettingsChange.LOCK -> {
+            val answer = OwnerApi.send(context, "PUT", "/v1/lock", change.payload.toString())
+            outcomeOf(answer) ?: run {
+                AnswerStore.of(context).put("lock", answer!!.text)
+                val from = runCatching { JSONObject(answer.text).optString("lock_next_from") }.getOrDefault("").ifBlank { null }
+                    ?.takeIf { !SettingsRules.started(it, Instant.now(), zone) }
+                SendOutcome.Sent(if (from != null) "Saved. It changes at ${SettingsRules.waitStart(from, zone)}." else "Saved.")
+            }
+        }
         else -> SendOutcome.Refused("This change can't be sent from this version of the app.")
     }
 
@@ -216,6 +229,21 @@ class SettingsData(private val context: Context, private val scope: CoroutineSco
                     ?.let { until -> runCatching { java.time.OffsetDateTime.parse(until).toInstant() }.getOrNull() }
                     ?.let { "Unlocked until ${BudgetText.clock(it, zone)}." } ?: "Unlocked."
                 else -> answer.message().removePrefix("blocking settings are locked: ")
+            }
+            busy = false
+            show(force = true)
+        }
+    }
+
+    /** Starts the wait after which the lock opens by itself. The server keeps the clock, so it is asked then and there. */
+    fun askToUnlock() {
+        busy = true
+        notices.remove("ask")
+        scope.launch {
+            val answer = withContext(Dispatchers.IO) { OwnerApi.send(context, "POST", "/v1/lock/ask", "{}") }
+            when {
+                answer == null -> notices["ask"] = "The server can't be reached, so the wait can't start now."
+                !answer.ok -> notices["ask"] = answer.message().removePrefix("blocking settings are locked: ")
             }
             busy = false
             show(force = true)

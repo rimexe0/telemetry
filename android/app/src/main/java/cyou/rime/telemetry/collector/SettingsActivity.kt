@@ -71,8 +71,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Owner-operated settings for this phone's collection, blocking and server
- * connection. It requests only the records the collector can preserve and
+ * Owner-operated settings for this phone's collection and server connection.
+ * Permissions are SetupActivity's list, and root is under Extra security. It
+ * requests only the records the collector can preserve and
  * never reads or uploads health data until the owner has granted consent and
  * provisioned the device.
  */
@@ -118,10 +119,6 @@ class SettingsActivity : ComponentActivity() {
     private var captureNotifications by mutableStateOf(false)
     private var notificationsAllowed by mutableStateOf(true)
     private val noticeOn = mutableStateMapOf<NoticeKind, Boolean>()
-    private var blockingStatus by mutableStateOf("")
-    private var blockingEnforced by mutableStateOf(false)
-    private var blockingBusy by mutableStateOf(false)
-    private var blockingOn by mutableStateOf(false)
     private var paired by mutableStateOf(false)
     private var pairingStatus by mutableStateOf("")
     private var serverUrl by mutableStateOf("")
@@ -178,8 +175,6 @@ class SettingsActivity : ComponentActivity() {
         relayKey = deliveryConfig.relayKey
         freshnessStatus = CollectionRuntime.latest(this)
         captureNotifications = PolicyStore(this).captureNotifications
-        refreshBlockingStatus()
-        ensureBlocking()
         val current = CollectionSettingsStore(this).current
         limits = listOf(current.cycleSeconds, current.healthMinutes, current.meteredKiB, current.meteredDailyMiB,
             current.batteryFloorPercent, current.hotTemperatureC).map { it.toString() }
@@ -194,9 +189,6 @@ class SettingsActivity : ComponentActivity() {
         checkHealthConnect()
         refreshSmsStatus()
         resumePairingIfNeeded()
-        blockingOn = PolicyEvents.blockingEnabled(this)
-        refreshBlockingStatus()
-        if (blockingOn) ensureBlocking()
         paired = DeliveryConfig(this).token() != null
         notificationsAllowed = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -209,7 +201,7 @@ class SettingsActivity : ComponentActivity() {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Settings") },
+                    title = { Text("This phone") },
                     navigationIcon = { IconButton(onClick = ::finish) { Icon(painterResource(R.drawable.ic_back), contentDescription = "Back") } },
                 )
             },
@@ -231,15 +223,7 @@ class SettingsActivity : ComponentActivity() {
                     Item(if (paired) "This phone is paired" else "This phone is not paired", "Device ID: ${DeviceIdentity.get(this@SettingsActivity)}")
                     Item("Pair this device", pairingStatus.ifBlank { "Sign in once in the Telemetry panel. Tailscale keeps the server private." }, onClick = ::beginPairing)
                 }
-                Section("Blocking", SettingsSection.PERMISSIONS) {
-                    Item("Blocking service", if (blockingOn) "On. Blocked apps are closed during blocks." else "Off. Tap to switch on Telemetry blocking in Accessibility.",
-                        onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
-                    Item(if (blockingEnforced) "Blocking is enforced" else "Set up blocking",
-                        blockingStatus.ifBlank { "Needs Accessibility and root. With root, the phone puts the block screen and the gray-outs back if they are switched off." },
-                        enabled = !blockingBusy, onClick = ::setupBlocking)
-                    Note("The panel decides what is blocked. This phone only enforces it; the block screen is also the door, which asks the server.")
-                }
-                Section("Collection") {
+                Section("Collection", SettingsSection.COLLECTION) {
                     // The last cycle's report is long; its first lines say whether it ran and uploaded.
                     val lines = freshnessStatus.lines()
                     Note(if (statusOpen) freshnessStatus else lines.take(4).joinToString("\n"))
@@ -373,36 +357,6 @@ class SettingsActivity : ComponentActivity() {
             visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
-    }
-
-    private fun setupBlocking() = runSetup(quiet = false)
-
-    /** Runs by itself once Accessibility is on, so nothing else needs a tap. */
-    private fun ensureBlocking() {
-        if (BlockingSetup.stored(this).enforced) return
-        runSetup(quiet = true)
-    }
-
-    private fun runSetup(quiet: Boolean) {
-        if (blockingBusy) return
-        blockingBusy = true
-        if (!quiet) blockingStatus = "Asking root…"
-        Thread {
-            val state = BlockingSetup.ensure(applicationContext)
-            runOnUiThread {
-                blockingBusy = false
-                showBlocking(state)
-            }
-        }.start()
-    }
-
-    private fun refreshBlockingStatus() {
-        showBlocking(BlockingSetup.stored(this))
-    }
-
-    private fun showBlocking(state: BlockingSetup.State) {
-        blockingEnforced = state.enforced
-        if (state.message.isNotBlank()) blockingStatus = state.message
     }
 
     private fun changeSms(checked: Boolean) {
@@ -693,7 +647,7 @@ class SettingsActivity : ComponentActivity() {
 
 /** A part of [SettingsActivity] the app's Settings opens directly. */
 enum class SettingsSection(val key: String) {
-    PERMISSIONS("permissions"),
+    COLLECTION("collection"),
     NOTIFICATIONS("notifications");
 
     companion object {

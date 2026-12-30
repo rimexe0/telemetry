@@ -1,4 +1,8 @@
 <resources>
     <string name="accessibility_service_description">Closes the apps you chose to block and shows why. Follows your Telemetry policy: your distraction time and anything you open for a purpose stay open.</string>
     <string name="habit_widget_description">Today\'s habits, ticked from the home screen.</string>
+    <string name="uninstall_guard_label">Telemetry</string>
+    <!-- On Android's page before uninstalling, and when it is switched off in Android's settings. -->
+    <string name="uninstall_guard_note">Stop for a second. Is something you need blocked? You don\'t have to uninstall for that: open Telemetry, then Settings, Extra security, and open everything for 10 minutes.</string>
+    <string name="uninstall_guard_explanation">Android will ask once more before Telemetry can be uninstalled. Telemetry gets no other power from this: it can\'t lock or wipe your phone. You can turn it off again in Telemetry.</string>
 </resources>

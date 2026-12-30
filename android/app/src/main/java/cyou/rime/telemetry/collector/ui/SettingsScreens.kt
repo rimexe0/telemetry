@@ -1,7 +1,10 @@
 package cyou.rime.telemetry.collector.ui
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,12 +68,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import cyou.rime.telemetry.collector.ActivityText
+import cyou.rime.telemetry.collector.AppSuspender
 import cyou.rime.telemetry.collector.Bedtime
+import cyou.rime.telemetry.collector.BlockingSetup
 import cyou.rime.telemetry.collector.BudgetFields
 import cyou.rime.telemetry.collector.BudgetNumbers
 import cyou.rime.telemetry.collector.BudgetText
+import cyou.rime.telemetry.collector.Earn
+import cyou.rime.telemetry.collector.Emergency
+import cyou.rime.telemetry.collector.GuardRoot
 import cyou.rime.telemetry.collector.LoadState
 import cyou.rime.telemetry.collector.LockView
+import cyou.rime.telemetry.collector.NowCache
+import cyou.rime.telemetry.collector.PermissionGroup
+import cyou.rime.telemetry.collector.SetupActivity
+import cyou.rime.telemetry.collector.SetupPermissions
+import cyou.rime.telemetry.collector.UninstallGuard
 import cyou.rime.telemetry.collector.Showing
 import cyou.rime.telemetry.collector.Shown
 import cyou.rime.telemetry.collector.SettingsChange
@@ -76,11 +91,16 @@ import cyou.rime.telemetry.collector.SettingsData
 import cyou.rime.telemetry.collector.SettingsPage
 import cyou.rime.telemetry.collector.SettingsRules
 import cyou.rime.telemetry.collector.SettingsSection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 
 /** What the Settings place opens outside itself. */
 class SettingsLinks(
+    /** The list of permissions, each with its button. */
+    val permissions: () -> Unit,
     val phone: (SettingsSection) -> Unit,
     /** The welcome pages again. */
     val welcome: () -> Unit,
@@ -96,13 +116,16 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.r
     val context = androidx.compose.ui.platform.LocalContext.current
     val page = data.page
     if (page != null) {
-        BackHandler { data.open(null) }
-        AppPage(page.title, onBack = { data.open(null) }) {
+        // The lock is opened from Extra security, so Back goes there.
+        val back = { data.open(if (page == SettingsPage.LOCK) SettingsPage.SECURITY else null) }
+        BackHandler { back() }
+        AppPage(page.title, onBack = back) {
             when (page) {
                 SettingsPage.BUDGET -> BudgetPage(data, now, zone)
                 SettingsPage.TIMES -> TimesPage(data, now, zone)
                 SettingsPage.DISTRACTIONS -> DistractionsPage(data, now, zone)
                 SettingsPage.LOCK -> LockPage(data, now, zone)
+                SettingsPage.SECURITY -> SecurityPage(data, now, zone)
                 SettingsPage.DEVICES -> DevicesPage(data, now, zone)
                 SettingsPage.SOURCES -> SourcesPage(data, now, zone)
                 SettingsPage.EARNING -> EarningPage(data, setup, now, zone)
@@ -127,7 +150,7 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.r
                 Triple(SettingsPage.BUDGET.title, SettingsRules.budgetValue(policy, now)) { data.open(SettingsPage.BUDGET) }.takeIf { !earnOn },
                 Triple(SettingsPage.TIMES.title, SettingsRules.timesValue(policy, lock)) { data.open(SettingsPage.TIMES) },
                 Triple(SettingsPage.DISTRACTIONS.title, SettingsRules.distractionsValue(policy, data.labels.value)) { data.open(SettingsPage.DISTRACTIONS) },
-                Triple(SettingsPage.LOCK.title, SettingsRules.lockValue(lock, zone)) { data.open(SettingsPage.LOCK) },
+                Triple(SettingsPage.SECURITY.title, securityValue(context, lock, now)) { data.open(SettingsPage.SECURITY) },
             ),
             waiting = listOfNotNull(waiting(data.policy).takeIf { !earnOn }, waiting(data.policy) || waiting(data.lock), waiting(data.policy) || waiting(data.labels), waiting(data.lock)),
         )
@@ -144,7 +167,8 @@ fun SettingsScreen(data: SettingsData, now: Instant, zone: ZoneId, setup: cyou.r
         Group("This phone")
         Rows(
             listOf(
-                Triple("Permissions", "") { links.phone(SettingsSection.PERMISSIONS) },
+                Triple("Permissions", permissionsValue(context, now)) { links.permissions() },
+                Triple("Collection", "") { links.phone(SettingsSection.COLLECTION) },
                 Triple("Notifications", "") { links.phone(SettingsSection.NOTIFICATIONS) },
             ) + listOfNotNull(
                 // The app as a bubble over other apps (Android 11+).
@@ -274,11 +298,11 @@ private fun Confirm(message: String, onYes: () -> Unit, onNo: () -> Unit) = Conf
 private fun PinGate(data: SettingsData, lock: LockView, zone: ZoneId) {
     var pin by remember { mutableStateOf("") }
     PanelCard("These settings are locked") {
-        Small(
-            (lock.until?.let { "Locked until ${BudgetText.clock(it, zone)}. " } ?: "Locked at all times. ") +
-                "The person who holds the PIN enters it here; it opens the rules for ${lock.unlockMinutes} minutes, and changes made then apply at once.",
-            Modifier.padding(top = 6.dp),
-        )
+        lock.until?.let { Small("Locked until ${BudgetText.clock(it, zone)}.", Modifier.padding(top = 6.dp)) }
+        if (lock.waitMinutes > 0) AskToOpen(data, lock, zone)
+        // Without a PIN there is nothing to enter.
+        if (!lock.pinSet) return@PanelCard
+        Small("The person who holds the PIN enters it here; it opens the rules for ${lock.unlockMinutes} minutes, and changes made then apply at once.", Modifier.padding(top = 6.dp))
         if (!lock.pinOpen) Small("The PIN is accepted only at ${SettingsRules.formatWindows(lock.pinWindows)}.", Modifier.padding(top = 4.dp))
         val open = lock.pinOpen && lock.triesLeft > 0 && !data.busy
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -295,6 +319,188 @@ private fun PinGate(data: SettingsData, lock: LockView, zone: ZoneId) {
 
 private fun LockView.holds(): Boolean = enabled && locked
 
+/** Asks the lock to open, or says when it does. */
+@Composable
+private fun AskToOpen(data: SettingsData, lock: LockView, zone: ZoneId) {
+    val opens = lock.opensAt
+    if (opens != null) Small("It opens at ${BudgetText.clock(opens, zone)}, for ${lock.unlockMinutes} minutes.", Modifier.padding(top = 6.dp), color = panelColors().fg)
+    else {
+        Small("It opens ${SettingsRules.budgetMinutes(lock.waitMinutes.toDouble())} after you ask, for ${lock.unlockMinutes} minutes.", Modifier.padding(top = 6.dp))
+        ActWord("Ask to open", enabled = !data.busy, bold = true) { data.askToUnlock() }
+    }
+    data.notices["ask"]?.let { Small(it, Modifier.padding(top = 4.dp), color = panelColors().fg) }
+}
+
+/** Says that the lock is open now, and what that changes. */
+private fun openLine(lock: LockView, zone: ZoneId): String? = lock.unlockedUntil?.let {
+    if (lock.waited) "Open until ${BudgetText.clock(it, zone)}."
+    else "Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once."
+}
+
+/** How many of the extra securities are on. */
+@Composable
+private fun securityValue(context: Context, lock: LockView?, now: Instant): String {
+    val here = remember(now) { listOf(UninstallGuard.on(context), AppSuspender.enabled(context) || GuardRoot.enabled(context)).count { it } }
+    val on = here + if (lock?.enabled == true) 1 else 0
+    return if (on == 0) "Off" else "$on on"
+}
+
+@Composable
+private fun permissionsValue(context: Context, now: Instant): String {
+    // Only what is needed: the extras may stay off without being called missing.
+    val missing = remember(now) {
+        val done = SetupActivity.syncDone(context)
+        SetupPermissions.rows.count { it.group == PermissionGroup.NEEDED && it.step !in done }
+    }
+    return if (missing == 0) "All set" else "$missing missing"
+}
+
+/**
+ * For the moments the owner would undo it all on reflex (owner 2026-12-30).
+ * Everything here is off until it is switched on, and none of it is a trap:
+ * uninstalling stays possible, and what is blocked can be opened for a few
+ * minutes at the bottom, since a gray app never shows the block screen that
+ * has that button.
+ */
+@Composable
+private fun SecurityPage(data: SettingsData, now: Instant, zone: ZoneId) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lock = data.lock.value
+    val locked = lock != null && lock.holds()
+    var guard by remember { mutableStateOf(UninstallGuard.on(context)) }
+    var root by remember { mutableStateOf<BlockingSetup.State?>(null) }
+    var rootBusy by remember { mutableStateOf(false) }
+    /** Root was refused; said until the switch is tapped again. */
+    var rootRefused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    var turningOff by remember { mutableStateOf<String?>(null) }
+    var openUntil by remember { mutableStateOf(Emergency.until(context)) }
+    val android = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { guard = UninstallGuard.on(context) }
+    // Follows what is changed in Android's settings or the root app meanwhile.
+    LaunchedEffect(now, openUntil) {
+        guard = UninstallGuard.on(context)
+        if (!rootBusy) root = withContext(Dispatchers.IO) { BlockingSetup.state(context) }
+    }
+    fun setRoot(on: Boolean) {
+        rootBusy = true
+        rootRefused = false
+        scope.launch {
+            root = withContext(Dispatchers.IO) { if (on) BlockingSetup.turnOn(context) else BlockingSetup.turnOff(context) }
+            rootRefused = on && root?.on != true
+            rootBusy = false
+        }
+    }
+    fun off(what: String) {
+        if (locked) refused = what else turningOff = what
+    }
+
+    Small("All optional, and off until you switch it on.", Modifier.padding(bottom = 10.dp))
+    Security {
+        SwitchRow("Stop me before I uninstall", guard, detail = "Android asks once more, with a note from Telemetry. You can still go through with it.") { on ->
+            refused = null
+            if (on) runCatching { android.launch(UninstallGuard.ask(context)) } else off("guard")
+        }
+        if (refused == "guard") SecurityNote(LOCKED_NOTE, strong = true)
+    }
+    Security {
+        val state = root
+        SwitchRow("Gray out blocked apps", if (rootBusy) state?.on != true else state?.on == true, enabled = !rootBusy && state != null,
+            detail = "Needs root. They can't be opened, and blocking comes back by itself if it's switched off in Android.") { on ->
+            refused = null
+            if (on) setRoot(true) else off("root")
+        }
+        if (refused == "root") SecurityNote(LOCKED_NOTE, strong = true)
+        if (state != null && !rootBusy) {
+            if (rootRefused) SecurityNote("Root was refused. Allow Telemetry in your root app, then switch this on again.", strong = true)
+            if (state.problem.isNotEmpty()) SecurityNote(state.problem, strong = true)
+            if (state.gray.isNotEmpty()) SecurityNote("Gray now: ${names(context, state.gray)}.")
+            if (state.missing.isNotEmpty() && state.problem.isEmpty()) SecurityNote("Not gray yet: ${names(context, state.missing)}.", strong = true)
+            if (state.on && state.gray.isEmpty() && state.missing.isEmpty()) SecurityNote("Nothing is blocked right now.")
+        }
+    }
+    Security {
+        when {
+            lock == null -> Column(Modifier.padding(16.dp)) { if (waiting(data.lock)) PlaceholderLines(2) else Small("Wait an hour first: unknown, never saved on this phone.") }
+            lock.enabled && lock.waitMinutes == 0 -> Small("The settings lock is on and opens only with the PIN, which is stronger than waiting an hour.", Modifier.padding(16.dp))
+            else -> {
+                SwitchRow("Wait an hour before changes", lock.waitMinutes > 0 && lock.enabled,
+                    detail = "To let a distraction in, you ask first and the rules open an hour later. Switching things off here waits too." +
+                        if (lock.windows.isEmpty()) "" else " Only at ${SettingsRules.formatWindows(lock.windows)}.") { on ->
+                    refused = null
+                    if (on) data.saveLock(lock.withWait(60)) else if (locked) refused = "wait" else data.saveLock(lock.withWait(0))
+                }
+                if (refused == "wait") SecurityNote(LOCKED_NOTE, strong = true)
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (lock.enabled || data.waiting.any { it.kind == SettingsChange.LOCK } || SettingsChange.LOCK in data.notices) 10.dp else 0.dp)) {
+                    if (locked) AskToOpen(data, lock, zone) else if (lock.enabled) openLine(lock, zone)?.let { Small(it) }
+                    ChangeState(data, SettingsChange.LOCK, zone)
+                }
+            }
+        }
+    }
+    Rows(listOf(Triple("Settings lock with a PIN", if (lock?.enabled == true && lock.pinSet) SettingsRules.lockValue(lock, zone) else "Off") { data.open(SettingsPage.LOCK) }))
+    Gap(12.dp)
+    NeedIt(context, now, zone, openUntil) {
+        scope.launch {
+            withContext(Dispatchers.IO) { Emergency.start(context) }
+            openUntil = Emergency.until(context)
+        }
+    }
+
+    turningOff?.let { what ->
+        ConfirmDialog(
+            if (what == "guard") "Turn this off? Telemetry can then be uninstalled without the extra step."
+            else "Turn this off? Blocked apps stop being gray, and blocking can be switched off in Android's settings.",
+            yes = "Turn it off",
+            onYes = {
+                turningOff = null
+                if (what == "guard") {
+                    UninstallGuard.turnOff(context)
+                    guard = false
+                } else setRoot(false)
+            },
+            onNo = { turningOff = null },
+        )
+    }
+}
+
+/** One of the extra securities: its switch and, under it, how it stands. */
+@Composable
+private fun Security(content: @Composable ColumnScope.() -> Unit) {
+    SettingsBox(content)
+    Gap(12.dp)
+}
+
+@Composable
+private fun SecurityNote(text: String, strong: Boolean = false) =
+    Small(text, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), color = if (strong) panelColors().fg else panelColors().muted)
+
+private const val LOCKED_NOTE = "The settings lock is on, so this stays on until it opens."
+
+/** The names of these apps as the phone shows them. */
+private fun names(context: Context, packages: Set<String>): String = packages.map { pkg ->
+    runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
+}.sorted().joinToString(", ")
+
+/** The way out while something is blocked: the block screen's own emergency button, reachable when apps are gray. */
+@Composable
+private fun NeedIt(context: Context, now: Instant, zone: ZoneId, openUntil: Instant?, onOpen: () -> Unit) {
+    if (openUntil != null && openUntil.isAfter(now)) {
+        PanelCard("Something you need is blocked?") { Small("Everything is open until ${BudgetText.clock(openUntil, zone)}.", Modifier.padding(top = 6.dp), color = panelColors().fg) }
+        return
+    }
+    val saved = remember(now) { NowCache.read(context)?.json }
+    if (saved == null || BlockingSetup.decision(context)?.active != true) return
+    PanelCard("Something you need is blocked?") {
+        // With the budget or earned distractions on, the app's own screen is the way, as before.
+        if (Earn.enabled(saved) || NowCache.budget(context)?.enabled == true) Small("Open the app: its screen shows how to open it. If it's gray, switch off the graying above first.", Modifier.padding(top = 6.dp))
+        else {
+            Small("Opens it without uninstalling anything.", Modifier.padding(top = 6.dp, bottom = 6.dp))
+            BigButton("Open everything for ${Emergency.LENGTH.toMinutes()} minutes", filled = false, onClick = onOpen)
+        }
+    }
+}
+
 @Composable
 private fun BudgetPage(data: SettingsData, now: Instant, zone: ZoneId) {
     staleLine(data.policy, now, zone)?.let { Small(it); Gap(8.dp) }
@@ -308,7 +514,7 @@ private fun BudgetPage(data: SettingsData, now: Instant, zone: ZoneId) {
         return
     }
     val current = policy.budgetInForce(now)
-    lock?.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.", Modifier.padding(bottom = 8.dp)) }
+    lock?.let { openLine(it, zone) }?.let { Small(it, Modifier.padding(bottom = 8.dp)) }
     var enabled by remember { mutableStateOf(current?.enabled ?: false) }
     val fields = remember { mutableStateOf(BudgetFields.all.associate { it.key to number(current?.get(it.key) ?: 0.0) }) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -470,14 +676,14 @@ private fun LockPage(data: SettingsData, now: Instant, zone: ZoneId) {
     PanelCard("Settings lock", SettingsRules.lockValue(lock, zone)) {
         Small(
             if (!lock.enabled) "Off. Blocking settings can be changed at any time; loosening still waits for the next day."
-            else "Locked at ${SettingsRules.formatWindows(lock.windows).ifEmpty { "all times" }}. The PIN is accepted at ${SettingsRules.formatWindows(lock.pinWindows).ifEmpty { "any time" }}; it opens the rules for ${lock.unlockMinutes} minutes.",
+            else "Locked at ${SettingsRules.formatWindows(lock.windows).ifEmpty { "all times" }}." + if (!lock.pinSet) "" else " The PIN is accepted at ${SettingsRules.formatWindows(lock.pinWindows).ifEmpty { "any time" }}; it opens the rules for ${lock.unlockMinutes} minutes.",
             Modifier.padding(top = 6.dp),
         )
         if (!lock.pinSet) Small("No PIN is set.", Modifier.padding(top = 4.dp))
         Small("The lock itself is changed in the panel.", Modifier.padding(top = 4.dp))
     }
     if (lock.holds()) PinGate(data, lock, zone)
-    else lock.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.") }
+    else openLine(lock, zone)?.let { Small(it) }
 }
 
 @Composable
@@ -577,7 +783,7 @@ private fun EarningPage(data: SettingsData, setup: cyou.rime.telemetry.collector
     val current = remember(policy) { cyou.rime.telemetry.collector.EarnDraft.of(policy.earn) }
     var draft by remember(policy) { mutableStateOf(current) }
     var anyHabit by remember(policy) { mutableStateOf(false) }
-    lock?.unlockedUntil?.let { Small("Unlocked with the PIN until ${BudgetText.clock(it, zone)}. Changes made now apply at once.", Modifier.padding(bottom = 8.dp)) }
+    lock?.let { openLine(it, zone) }?.let { Small(it, Modifier.padding(bottom = 8.dp)) }
     val waitingNext = policy.earnNext?.takeIf { policy.earnNextFrom != null && !SettingsRules.started(policy.earnNextFrom, now, policy.zone) }
     if (waitingNext != null) Small("A change waits until ${SettingsRules.waitStart(policy.earnNextFrom, zone)}.", Modifier.padding(bottom = 8.dp))
     PanelCard("Earned distractions") {

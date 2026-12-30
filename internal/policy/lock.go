@@ -17,6 +17,10 @@ type SettingsLock struct {
 	// PinWindows are when the PIN is accepted; none means at any time.
 	PinWindows    []Window `json:"pin_windows,omitempty"`
 	UnlockMinutes int      `json:"unlock_minutes,omitempty"`
+	// WaitMinutes, when set, also opens the lock without the PIN: that long
+	// after the owner asks, for UnlockMinutes. What lets a distraction in is
+	// then never done in the moment it is wanted (owner request 2026-12-30).
+	WaitMinutes int `json:"wait_minutes,omitempty"`
 }
 
 func (l SettingsLock) Normalize() error {
@@ -30,6 +34,9 @@ func (l SettingsLock) Normalize() error {
 	}
 	if l.Enabled && (l.UnlockMinutes < 1 || l.UnlockMinutes > 240) {
 		return fmt.Errorf("%w: settings_lock.unlock_minutes must be between 1 and 240", ErrInvalidConfig)
+	}
+	if l.WaitMinutes < 0 || l.WaitMinutes > 24*60 {
+		return fmt.Errorf("%w: settings_lock.wait_minutes must be between 0 and 1440", ErrInvalidConfig)
 	}
 	return nil
 }
@@ -46,8 +53,9 @@ func coversAll(inner, outer []Window) bool {
 }
 
 // Looser reports whether next asks less of the owner: off, fewer lock
-// times, more PIN times, or a longer unlock. Changing the times in any
-// other way counts as looser too.
+// times, more PIN times, a longer unlock, or opening by waiting where only
+// the PIN did or after a shorter wait. Changing the times in any other way
+// counts as looser too.
 func (l SettingsLock) Looser(next SettingsLock) bool {
 	if !l.Enabled {
 		return false
@@ -59,7 +67,8 @@ func (l SettingsLock) Looser(next SettingsLock) bool {
 	fewerLockTimes := !nextAlways && (lockAlways || !coversAll(next.Windows, l.Windows))
 	pinAlways, nextPinAlways := len(l.PinWindows) == 0, len(next.PinWindows) == 0
 	morePinTimes := !pinAlways && (nextPinAlways || !coversAll(l.PinWindows, next.PinWindows))
-	return fewerLockTimes || morePinTimes || next.UnlockMinutes > l.UnlockMinutes
+	shorterWait := next.WaitMinutes > 0 && (l.WaitMinutes == 0 || next.WaitMinutes < l.WaitMinutes)
+	return fewerLockTimes || morePinTimes || shorterWait || next.UnlockMinutes > l.UnlockMinutes
 }
 
 // SettingsLockAt is the settings lock in force at an instant.

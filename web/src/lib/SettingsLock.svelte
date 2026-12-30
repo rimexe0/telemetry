@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getLock, previewLock, saveLock, setPin, unlockWithPin, type Bedtime, type ExtensionRule, type LockResponse, type PostLimit, type SettingsLock } from './api';
+  import { askToUnlock, getLock, previewLock, saveLock, setPin, unlockWithPin, type Bedtime, type ExtensionRule, type LockResponse, type PostLimit, type SettingsLock } from './api';
   import { formatWindows, parseWindows, saveWarning, waitStart } from './lock';
 
   /** Which setting this card shows; each loads the same settings. */
@@ -13,6 +13,7 @@
   let lockTimes = '';
   let pinTimes = '';
   let unlockMinutes = 15;
+  let waitMinutes = 0;
   let bedtime: Bedtime = { enabled: false, start: '', end: '' };
   let extension: ExtensionRule = { enabled: false, quiet_seconds: 60 };
   let postsPerDay = 0;
@@ -33,6 +34,7 @@
       lockTimes = formatWindows(data.lock.windows);
       pinTimes = formatWindows(data.lock.pin_windows);
       unlockMinutes = data.lock.unlock_minutes || 15;
+      waitMinutes = data.lock.wait_minutes ?? 0;
       bedtime = { ...data.bedtime };
       extension = { enabled: data.extension?.enabled ?? false, quiet_seconds: data.extension?.quiet_seconds || 60 };
       postsPerDay = data.post_limit?.per_day ?? 0;
@@ -80,7 +82,7 @@
   const saveRule = () => {
     const windows = parseWindows(lockTimes), pinWindows = parseWindows(pinTimes);
     if (!windows || !pinWindows) { error = 'Write times as 09:00-18:00, separated by commas.'; return; }
-    return guardedSave({ lock: { enabled, windows, pin_windows: pinWindows, unlock_minutes: unlockMinutes } }, 'lock');
+    return guardedSave({ lock: { enabled, windows, pin_windows: pinWindows, unlock_minutes: unlockMinutes, wait_minutes: waitMinutes ?? 0 } }, 'lock');
   };
   const saveBedtime = () => guardedSave({ bedtime }, 'bedtime');
   const saveExtension = () => guardedSave({ extension }, 'extension');
@@ -95,6 +97,7 @@
     enteredPin = '';
     return `Unlocked until ${time(until)}.`;
   });
+  const ask = () => act(async () => `It opens at ${time(await askToUnlock())}.`);
 </script>
 
 <section class="lock" aria-labelledby="{part}-heading">
@@ -102,10 +105,11 @@
   <h3 id="lock-heading">Settings lock</h3>
   <p class="muted small">
     {#if !data}Loading…
-    {:else if data.state.unlocked_until}Unlocked by the PIN until {time(data.state.unlocked_until)}.
+    {:else if data.state.unlocked_until}{data.state.waited ? 'Open' : 'Unlocked by the PIN'} until {time(data.state.unlocked_until)}.
     {:else if data.state.locked}Locked{data.state.until ? ` until ${time(data.state.until)}` : ''}: nothing can loosen blocking.
     {:else if data.lock.enabled}On, not holding now.{:else}Off.{/if}
-    {#if data?.lock.enabled} PIN {data.state.pin_open ? 'accepted now' : `accepted ${formatWindows(data.lock.pin_windows) || 'any time'}`}.{/if}
+    {#if data?.state.locked && data.state.opens_at} It opens at {time(data.state.opens_at)}.{/if}
+    {#if data?.lock.enabled && data.state.pin_set} PIN {data.state.pin_open ? 'accepted now' : `accepted ${formatWindows(data.lock.pin_windows) || 'any time'}`}.{/if}
   </p>
   {#if data?.lock_next}<p class="muted small">From {waitStart(data.lock_next_from)}: {data.lock_next.enabled ? formatWindows(data.lock_next.windows) || 'always' : 'off'}.</p>{/if}
 
@@ -117,11 +121,19 @@
     </form>
   {/if}
 
+  {#if data?.state.locked && data.lock.wait_minutes && !data.state.opens_at}
+    <div class="row">
+      <button disabled={busy} on:click={ask}>Ask to open</button>
+      <span class="muted small">It opens {data.lock.wait_minutes} minutes later, for {data.lock.unlock_minutes} minutes.</span>
+    </div>
+  {/if}
+
   <form class="row" on:submit|preventDefault={saveRule}>
     <label><input type="checkbox" bind:checked={enabled} /> On</label>
     <label>Locked <input class="times" placeholder="always" bind:value={lockTimes} /></label>
     <label>PIN works <input class="times" placeholder="any time" bind:value={pinTimes} /></label>
     <label>for <input type="number" min="1" max="240" bind:value={unlockMinutes} /> min</label>
+    <label>opens without it after <input type="number" min="0" max="1440" bind:value={waitMinutes} /> min</label>
     <button disabled={busy}>Save</button>
   </form>
 
@@ -131,7 +143,7 @@
     <button disabled={busy || !newPin}>{data?.state.pin_set ? 'Change PIN' : 'Set PIN'}</button>
     <span class="muted small">Let the person who holds it type it.</span>
   </form>
-  <p class="muted small">Times as 09:00-18:00, separated by commas. Empty locked times means always.</p>
+  <p class="muted small">Times as 09:00-18:00, separated by commas. Empty locked times means always. Set the wait to 0 and only the PIN opens it.</p>
   {:else if part === 'bedtime'}
   <h3 id="bedtime-heading">Bedtime</h3>
   <p class="muted small">{bedtime.enabled ? `On, ${bedtime.start}–${bedtime.end}${bedtime.wind_down_minutes ? `, screens gray from ${bedtime.wind_down_minutes} min before` : ''}.` : 'Off.'} Only distractions close; everything else stays usable.</p>
