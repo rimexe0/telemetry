@@ -53,14 +53,4 @@ func TestEveryPackageCarriesEveryScript(t *testing.T) {
 			t.Errorf("the unpacked folder has no %s", name)
 		}
 	}
-	// What install-mdm.sh unpacks must exist, too.
-	bundle := regexp.MustCompile(`(?m)^.*tar -C deploy -czf dist/telemetry-mdm\.tar\.gz (.*)$`).FindStringSubmatch(read(".github/workflows/release.yml"))
-	if bundle == nil {
-		t.Fatal("the release has no telemetry-mdm.tar.gz")
-	}
-	for _, file := range strings.Fields(bundle[1]) {
-		if _, err := os.Stat(filepath.Join(root, "deploy", file)); err != nil {
-			t.Error(err)
-		}
-	}
 }

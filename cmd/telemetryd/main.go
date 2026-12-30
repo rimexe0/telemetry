@@ -33,6 +33,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "manage-mac" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		code, err := manageMac(home, os.Args[2:])
+		if err != nil {
+			log.Print(err)
+		}
+		os.Exit(code)
+	}
 	var (
 		listen            = flag.String("listen", env("TELEMETRY_LISTEN", "127.0.0.1:8080"), "HTTP listen address")
 		databaseURL       = flag.String("database-url", os.Getenv("TELEMETRY_DATABASE_URL"), "PostgreSQL connection URL")
@@ -46,7 +57,7 @@ func main() {
 		resetSignIn       = flag.Bool("reset-sign-in", false, "turn panel token sign-in back on in the stored sign-in settings and exit")
 		outreachPreview   = flag.Bool("outreach-preview", false, "print what would be written to the owner now, send nothing, and exit")
 		intentsBackfill   = flag.String("intents-backfill", "", "make the readings of what the owner was trying to do from this date (YYYY-MM-DD, UTC) until now, and exit")
-		macProfile        = flag.String("mac-profile", env("TELEMETRY_MAC_PROFILE", defaultMacProfile()), "enrollment profile deploy/mdm/install-mdm.sh makes, offered in the panel")
+		macProfile        = flag.String("mac-profile", env("TELEMETRY_MAC_PROFILE", defaultMacProfile()), "enrollment profile that telemetryd manage-mac makes, offered once in the panel")
 		relayListen       = flag.String("relay-listen", os.Getenv("TELEMETRY_RELAY_LISTEN"), "listen address for sealed device requests from a relay such as a Cloudflare Tunnel")
 		relayKeyFile      = flag.String("relay-key-file", os.Getenv("TELEMETRY_RELAY_KEY_FILE"), "server key for sealed device requests, created when missing")
 	)
@@ -466,7 +477,7 @@ func deviceRelay(devices *enrollment.Service, public *string) func(context.Conte
 	}
 }
 
-// defaultMacProfile is where install-mdm.sh writes the Mac's profile.
+// defaultMacProfile is where manage-mac writes the Mac's profile.
 func defaultMacProfile() string {
 	home, err := os.UserHomeDir()
 	if err != nil {

@@ -1,39 +1,67 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"time"
 )
 
-// macProfile hands the signed-in owner the profile that enrolls a Mac in
-// their own device management, made on this server by
-// deploy/mdm/install-mdm.sh. With ?check=1 it only says whether there is one.
-// The file holds that Mac's private identity, so it is never cached.
+// macProfileLife is how long a profile waits to be taken.
+const macProfileLife = time.Hour
+
+// macProfile hands over the profile that enrolls a Mac in the owner's own
+// device management, made on this server by telemetryd manage-mac. It holds
+// that Mac's private identity, so:
+//   - only the owner signed in themselves gets it, not a paired device, whose
+//     sessions count as the owner's elsewhere;
+//   - it is taken once and within an hour, and then it is gone from here;
+//   - the owner says that they read what it does.
+//
+// GET says whether one waits; POST takes it.
 func (s *Server) macProfile(writer http.ResponseWriter, request *http.Request) {
-	if !s.ownerAuthorized(request) {
-		writeError(writer, http.StatusUnauthorized, "unauthorized", "owner credentials are required")
+	if !s.panelSessionAuthorized(request) && (s.config.OwnerAuthorized == nil || !s.config.OwnerAuthorized(request)) {
+		writeError(writer, http.StatusUnauthorized, "unauthorized", "sign in to the panel yourself; a paired device cannot take this")
 		return
 	}
-	var content []byte
-	var madeAt time.Time
-	if info, err := os.Stat(s.config.MacProfile); s.config.MacProfile != "" && err == nil && info.Mode().IsRegular() && info.Size() < 1<<20 {
-		if content, err = os.ReadFile(s.config.MacProfile); err != nil {
-			content = nil
-		}
-		madeAt = info.ModTime().UTC()
-	}
 	writer.Header().Set("Cache-Control", "no-store")
-	if request.URL.Query().Get("check") == "1" {
-		reply := map[string]any{"ready": len(content) > 0}
-		if len(content) > 0 {
-			reply["made_at"] = madeAt
+	path := s.config.MacProfile
+	var expires time.Time
+	if info, err := os.Stat(path); path != "" && err == nil && info.Mode().IsRegular() && info.Size() < 1<<20 {
+		if expires = info.ModTime().Add(macProfileLife).UTC(); time.Now().After(expires) {
+			os.Remove(path)
+			expires = time.Time{}
+		}
+	}
+	if request.Method == http.MethodGet {
+		reply := map[string]any{"ready": !expires.IsZero()}
+		if !expires.IsZero() {
+			reply["expires_at"] = expires
 		}
 		writeJSON(writer, http.StatusOK, reply)
 		return
 	}
-	if len(content) == 0 {
-		writeError(writer, http.StatusNotFound, "no_profile", "run the setup on the server first: curl -fsSL https://te.rime.cyou/i/manage | bash")
+	var input struct {
+		Understood bool `json:"understood"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(writer, request.Body, 1<<10)).Decode(&input) != nil || !input.Understood {
+		writeError(writer, http.StatusBadRequest, "not_confirmed", "read what the profile does and confirm it first")
+		return
+	}
+	if expires.IsZero() {
+		writeError(writer, http.StatusNotFound, "no_profile", "there is no profile waiting; make one on the server with telemetryd manage-mac")
+		return
+	}
+	// Moved aside first, so two requests cannot both take it.
+	taken := path + ".taken"
+	if err := os.Rename(path, taken); err != nil {
+		writeError(writer, http.StatusNotFound, "no_profile", "the profile was just taken")
+		return
+	}
+	content, err := os.ReadFile(taken)
+	os.Remove(taken)
+	if err != nil {
+		writeError(writer, http.StatusServiceUnavailable, "unreadable", "the profile could not be read; make a new one on the server")
 		return
 	}
 	writer.Header().Set("Content-Type", "application/x-apple-aspen-config")
