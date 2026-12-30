@@ -5,7 +5,7 @@ const src = fs.readFileSync(new URL("./cover.js", import.meta.url), "utf8");
 const doorSrc = fs.readFileSync(new URL("./door.js", import.meta.url), "utf8");
 // door loads door.js first, as the manifest does; budget is what the
 // collector answers for the budget, and callResult for a door call.
-function world({ readyState, visibility, blocked, trim, instead, pathname = "/a", found = {}, door = false, budget, distraction, callResult = { status: 200, body: {} }, left = 0 }) {
+function world({ readyState, visibility, blocked, trim, instead, pathname = "/a", found = {}, door = false, budget, distraction, callResult = { status: 200, body: {} }, left = 0, posts = false, postsLeft }) {
   const w = { left, removedLeft: 0, parts: {}, assigned: [], reloads: 0, stops: 0, paused: 0, clicks: 0, listeners: {}, messages: [], visibility, covered: false, styled: false, timers: [], found,
     calls: [], backs: 0, chipShown: false, budget, callResult };
   const el = (tag) => tag === "style"
@@ -13,24 +13,27 @@ function world({ readyState, visibility, blocked, trim, instead, pathname = "/a"
     : { tag, children: [], text: "", set textContent(v) { this.text = v; }, append(...nodes) { this.children.push(...nodes); }, addEventListener(n, f) { this.click = f; },
         style: { setProperty: (k, v, p) => ((tag === "telemetry-counter" ? (w.chipStyle ||= {}) : (w.coverStyle ||= {}))[k] = v + " " + p) },
         attachShadow: () => ({ innerHTML: "", querySelector: (q) => (w.parts[q] ||= { hidden: q === ".instead", children: [], replaceChildren(...nodes) { this.children = nodes; }, addEventListener(n, f) { this.click = f; }, set textContent(v) { this.text = v; if (q === ".closed") w.closedText = v; } }) }),
-        get isConnected() { return tag === "telemetry-counter" ? w.chipShown : w.covered; }, remove() { if (tag === "telemetry-counter") w.chipShown = false; else w.covered = false; } };
+        get isConnected() { return tag === "telemetry-counter" ? w.chipShown : tag === "telemetry-end" ? !!w.endShown : w.covered; }, remove() { if (tag === "telemetry-counter") w.chipShown = false; else if (tag === "telemetry-end") w.endShown = false; else w.covered = false; } };
   const visible = { checkVisibility: () => true };
   const document = { readyState, get visibilityState() { return w.visibility; },
     createElement: el, querySelectorAll: (q) => (q.startsWith("telemetry-cover,") ? Array.from({ length: w.left }, () => ({ remove: () => w.removedLeft++ })) : q === "video, audio" ? [{ pause: () => w.paused++ }] : w.found[q] ? [visible] : []),
     querySelector: (q) => (q.includes("autonav") && w.found.autoplay ? { closest: () => null, click: () => w.clicks++ } : w.found[q] ? visible : null),
-    documentElement: { append(node) { if (node.tag === "telemetry-counter") w.chipShown = true; else if (node.attachShadow) w.covered = true; else w.styled = true; } },
+    documentElement: { append(node) { if (node.tag === "telemetry-counter") w.chipShown = true; else if (node.tag === "telemetry-end") w.endShown = true; else if (node.attachShadow) w.covered = true; else w.styled = true; } },
     addEventListener: (n, f) => (w.listeners[n] = f), dispatchEvent() {} };
   const window = { stop: () => w.stops++ }; window.top = window;
   const location = { hostname: "x.com", href: "https://x.com" + pathname, pathname, reload: () => w.reloads++, assign: (a) => w.assigned.push(a) };
   w.location = location;
-  const answer = (url) => ({ blocked: typeof blocked === "function" ? blocked(url) : blocked, trim: typeof trim === "function" ? trim(url) : trim, instead, distraction });
+  const answer = (url) => ({ blocked: typeof blocked === "function" ? blocked(url) : blocked, trim: typeof trim === "function" ? trim(url) : trim, instead, distraction, posts: posts ? { per_day: 100, left: postsLeft(url) } : undefined });
   const reply = (m) => {
     if (m.type === "check") return answer(m.url);
     if (m.type === "budget") return w.budget;
     if (m.type === "sitting") return w.budget && { status: w.budget, sitting: 600 };
     if (m.type === "call") { w.calls.push(m.path); return w.callResult; }
   };
-  const ctx = { window, document, location, history: { back: () => w.backs++ }, Event: class {},
+  // posts stands in for posts.js: it remembers what cover.js starts and stops.
+  const telemetryPosts = posts && { siteOf: () => ({}), css: () => "posts css", left: (n) => (n ? n + " left" : "last one"),
+    watch: (options) => { w.limiter = { ...options, stopped: false, refreshed: 0 }; return { changed: () => w.changedPage || "", refresh: () => w.limiter.refreshed++, stop: () => (w.limiter.stopped = true) }; } };
+  const ctx = { window, document, location, telemetryPosts, history: { back: () => w.backs++ }, Event: class {},
     setInterval: (f) => w.timers.push(f), clearInterval: (id) => { if (id) w.timers[id - 1] = () => {}; }, MutationObserver: class { observe() {} disconnect() {} },
     chrome: { runtime: { sendMessage: (m, cb) => { w.messages.push(m); cb(reply(m)); }, onMessage: { addListener: (f) => {
       w.send = (b, t, more = {}) => f({ type: "decision", decision: { blocked: b, trim: t, ...more } });
@@ -174,3 +177,41 @@ w = world({ readyState: "complete", visibility: "visible", blocked: false, left:
 check("a cover, counter or trim left by a stopped copy is removed", w.removedLeft === 3);
 w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: "youtube", pathname: "/watch" });
 check("the trim is marked as ours", w.styled && w.styleAttribute === "data-telemetry-trim");
+
+// The day's posts (posts.js), from the collector's count.
+let remaining = 100;
+const social = (more = {}) => world({ readyState: "complete", visibility: "visible", blocked: true, trim: "posts", posts: true, postsLeft: () => remaining, pathname: "/home", ...more });
+w = social();
+check("a page with posts left opens with the limiter", !w.covered && w.styled && w.css === "posts css" && w.limiter && !w.limiter.stopped);
+check("and says how many are left", w.chipShown && w.parts[".chip"].text === "100 left");
+w.limiter.told({ left: 7, perDay: 100, end: null });
+check("the number follows each post", w.parts[".chip"].text === "7 left" && !w.endShown);
+remaining = 0;
+w.limiter.told({ left: 0, perDay: 100, end: { top: 500, left: 10, width: 600 } });
+check("after the last one the page ends with a line", w.endShown && w.parts[".end"].text === "last one" && !w.chipShown);
+w.send(true, "posts", { posts: { per_day: 100, left: 0 } });
+check("the page being read is not covered", !w.covered && !w.limiter.stopped);
+w.location.href = "https://x.com/explore"; w.tick();
+check("the next page is closed", w.covered && w.limiter.stopped && !w.endShown);
+check("with no promise that the block ends today", w.closedText === "");
+w = social({ readyState: "loading" });
+check("a page opened after the last post is closed at once", w.covered && !w.limiter && w.stops === 1);
+remaining = 100;
+w.send(true, "posts", { posts: { per_day: 100, left: 100 } });
+check("the next day opens it again", !w.covered);
+w = social({ posts: false });
+check("without posts.js the page is covered", w.covered);
+w = social();
+w.changedPage = "a post outside a known one"; w.tick(3);
+check("a passing oddity does not close X", !w.covered);
+w.tick(2);
+check("a changed layout does, and is reported", w.covered && w.messages.some((m) => m.type === "trim-failed" && m.what === "a post outside a known one"));
+w = social();
+w.send(true, undefined, { mode: "Work time" });
+check("work starting closes the page and stops the limiter", w.covered && w.limiter.stopped && !w.chipShown);
+w = social();
+w.send(false);
+check("a lifted block takes the limiter away", !w.covered && w.limiter.stopped && !w.styled);
+w = social({ trim: (url) => (url.includes("/comments/") ? "reddit" : "posts") });
+w.location.href = "https://www.reddit.com/r/a/comments/1/b/"; w.tick();
+check("opening a single Reddit post swaps to its own trim", !w.covered && w.limiter.stopped && w.css !== "posts css" && w.styled);

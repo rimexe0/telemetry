@@ -35,7 +35,7 @@ struct SettingsPage: View {
         }
         .task(id: nav.settingsTab) {
             switch nav.settingsTab {
-            case .labels: await store.refresh(["labels", "policy"])
+            case .labels: await store.refresh(["labels", "policy", "lock"])
             case .devices: await store.refresh("devices")
             case .browser: await store.refresh("extensions")
             case .times: await store.refresh(["lock", "policy"])
@@ -317,6 +317,7 @@ struct LabelsSettings: View {
     @ObservedObject var store: DataStore
     var body: some View {
         Group {
+            if let limit = store.lock?.postLimit { PostLimitSettings(store: store, limit: limit) }
             if let groups = store.policy?.distractionGroups, !groups.isEmpty {
                 Section("Distraction groups") {
                     Text(groups.joined(separator: ", "))
@@ -360,6 +361,34 @@ struct LabelsSettings: View {
                 Text("Labelled distractions are closed until earned.")
             }
         }
+    }
+}
+
+/// How many social media posts a day may be seen, X and Reddit together.
+struct PostLimitSettings: View {
+    @ObservedObject var store: DataStore
+    let limit: LockReply.PostLimit
+    @State private var perDay = 0
+
+    var body: some View {
+        Section {
+            LabeledContent("X and Reddit together") {
+                TextField("", value: $perDay, format: .number).multilineTextAlignment(.trailing).frame(width: 56)
+            }
+            HStack {
+                if let from = store.lock?.postLimitNextFrom.flatMap(JSON.parseDate), from > Date() {
+                    Text("A looser change waits until \(from.formatted(date: .abbreviated, time: .shortened)).").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Save") { store.savePostLimit(.init(perDay: min(max(perDay, 0), 1000))) }.disabled(perDay == limit.perDay)
+            }
+        } header: {
+            Text("Posts a day")
+        } footer: {
+            Text("0 is no limit. Work, breaks and bedtime still close both.")
+        }
+        .onAppear { perDay = limit.perDay }
+        .onChange(of: limit) { _, next in perDay = next.perDay }
     }
 }
 

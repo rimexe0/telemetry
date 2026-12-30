@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { getLock, previewLock, saveLock, setPin, unlockWithPin, type Bedtime, type ExtensionRule, type LockResponse, type SettingsLock } from './api';
+  import { getLock, previewLock, saveLock, setPin, unlockWithPin, type Bedtime, type ExtensionRule, type LockResponse, type PostLimit, type SettingsLock } from './api';
   import { formatWindows, parseWindows, saveWarning, waitStart } from './lock';
 
   /** Which setting this card shows; each loads the same settings. */
-  export let part: 'lock' | 'bedtime' | 'extension' = 'lock';
+  export let part: 'lock' | 'bedtime' | 'extension' | 'posts' = 'lock';
 
   let data: LockResponse | null = null;
   let busy = false;
@@ -15,6 +15,7 @@
   let unlockMinutes = 15;
   let bedtime: Bedtime = { enabled: false, start: '', end: '' };
   let extension: ExtensionRule = { enabled: false, quiet_seconds: 60 };
+  let postsPerDay = 0;
   let currentPin = '';
   let newPin = '';
   let enteredPin = '';
@@ -34,6 +35,7 @@
       unlockMinutes = data.lock.unlock_minutes || 15;
       bedtime = { ...data.bedtime };
       extension = { enabled: data.extension?.enabled ?? false, quiet_seconds: data.extension?.quiet_seconds || 60 };
+      postsPerDay = data.post_limit?.per_day ?? 0;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Unable to load the lock.';
     }
@@ -55,10 +57,10 @@
 
   const time = (at?: string) => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 
-  type Input = { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule };
+  type Input = { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule; post_limit?: PostLimit };
   // Asks the server first whether the change would wait a day, and asks the
   // owner to confirm when it would or when bedtime is very long.
-  const guardedSave = (input: Input, key: 'lock' | 'bedtime' | 'extension') => act(async () => {
+  const guardedSave = (input: Input, key: 'lock' | 'bedtime' | 'extension' | 'post_limit') => act(async () => {
     const preview = await previewLock(input);
     const run = async () => { await saveLock(input); return preview.waits_until[key] ? `Saved. It starts on ${preview.waits_until[key]}.` : 'Saved.'; };
     const message = saveWarning(preview.waits_until[key], input.bedtime);
@@ -82,6 +84,7 @@
   };
   const saveBedtime = () => guardedSave({ bedtime }, 'bedtime');
   const saveExtension = () => guardedSave({ extension }, 'extension');
+  const savePosts = () => guardedSave({ post_limit: { per_day: postsPerDay ?? 0 } }, 'post_limit');
   const savePin = () => act(async () => {
     await setPin(currentPin, newPin);
     currentPin = newPin = '';
@@ -139,6 +142,15 @@
     <label>to <input type="time" bind:value={bedtime.end} /></label>
     <label>gray from <input type="number" min="0" max="180" bind:value={bedtime.wind_down_minutes} /> min before</label>
     <button disabled={busy}>Save</button>
+  </form>
+  {:else if part === 'posts'}
+  <h3 id="posts-heading">Posts a day</h3>
+  <p class="muted small">{data?.post_limit?.per_day ? `${data.post_limit.per_day} a day on X and Reddit together, then both close until morning.` : 'No limit.'} Work, breaks and bedtime still close them.</p>
+  {#if data?.post_limit_next}<p class="muted small">From {waitStart(data.post_limit_next_from)}: {data.post_limit_next.per_day || 'no limit'}.</p>{/if}
+  <form class="row" on:submit|preventDefault={savePosts}>
+    <label>Posts <input type="number" min="0" max="1000" bind:value={postsPerDay} /></label>
+    <button disabled={busy}>Save</button>
+    <span class="muted small">0 is no limit.</span>
   </form>
   {:else}
   <h3 id="extension-heading">Browser extension</h3>

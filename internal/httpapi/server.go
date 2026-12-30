@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rimexe0/telemetry/internal/changes"
+	"github.com/rimexe0/telemetry/internal/enrollment"
 	"io"
 	"net/http"
 	"strconv"
@@ -38,6 +39,8 @@ type Config struct {
 	// OwnerAuthorized verifies an external owner session. It must reject all other accounts.
 	OwnerAuthorized  func(*http.Request) bool
 	DeviceAuthorized func(context.Context, string, string) (bool, bool, error)
+	// ListDevices names the paired devices, whose post counts are added up.
+	ListDevices func(context.Context) ([]enrollment.Device, error)
 	// DeviceRemoved reports a device that was removed in the panel and still
 	// uses its old key, so it is told so instead of failing quietly.
 	DeviceRemoved       func(context.Context, string, string) bool

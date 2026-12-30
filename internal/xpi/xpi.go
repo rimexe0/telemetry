@@ -28,7 +28,7 @@ const ID = "telemetry@rime.cyou"
 const MinVersion = "140.0"
 
 // Files are the extension's files, as in the Chromium build.
-var Files = []string{"manifest.json", "background.js", "door.js", "cover.js", "popup.html", "popup.js",
+var Files = []string{"manifest.json", "background.js", "door.js", "posts.js", "cover.js", "popup.html", "popup.js",
 	"icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png"}
 
 // Manifest turns the Chromium manifest into Firefox's.

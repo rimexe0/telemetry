@@ -363,6 +363,10 @@ final class DataStore: ObservableObject {
         send("PUT", "lock", encoded: ["bedtime": bedtime], part: "lock")
     }
 
+    func savePostLimit(_ limit: LockReply.PostLimit) {
+        send("PUT", "lock", encoded: ["post_limit": limit], part: "lock")
+    }
+
     func removeLabel(_ label: ActivityLabel) {
         labels?.labels.removeAll { $0.id == label.id }
         send("DELETE", "activity-labels/\(label.id)", part: "labels")

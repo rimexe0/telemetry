@@ -73,10 +73,14 @@ func (p *Postgres) SavePolicy(ctx context.Context, config policy.Config, note st
 		config.Bedtime, config.BedtimeNext, config.BedtimeNextFrom = stored.Bedtime, stored.BedtimeNext, stored.BedtimeNextFrom
 		config.Extension, config.ExtensionNext, config.ExtensionNextFrom = stored.Extension, stored.ExtensionNext, stored.ExtensionNextFrom
 		config = config.WithSettingsLock(lock, now).WithBedtime(bedtime, now).WithExtensionRule(extension, now)
+		postLimit := config.PostLimitAt(now)
+		postsLoosen := stored.PostLimitAt(now).Looser(postLimit)
+		config.PostLimit, config.PostLimitNext, config.PostLimitNextFrom = stored.PostLimit, stored.PostLimitNext, stored.PostLimitNextFrom
+		config = config.WithPostLimit(postLimit, now)
 		// The budget waits in the same way, and its loosening is recorded
 		// below: the owner asked that it opens a loophole case (2026-11-26).
 		budgetRule := config.BudgetAt(now)
-		budgetLoosens = stored.BudgetAt(now).Looser(budgetRule)
+		budgetLoosens = postsLoosen || stored.BudgetAt(now).Looser(budgetRule)
 		config.Budget, config.BudgetNext, config.BudgetNextFrom, config.BudgetSince = stored.Budget, stored.BudgetNext, stored.BudgetNextFrom, stored.BudgetSince
 		config = config.WithBudget(budgetRule, now)
 		// Earned distractions too (2026-11-29).

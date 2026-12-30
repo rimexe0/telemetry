@@ -97,6 +97,8 @@ type Blocker struct {
 	seen     seenLog
 	lastSite string
 	targets  taskTargets
+	// posts are the social media posts shown today.
+	posts postCount
 }
 
 const (
@@ -168,6 +170,7 @@ func (b *Blocker) Run(ctx context.Context, host Host) error {
 	if cached, ok, err := host.Queue.LoadCursor(ctx, blockerCursor); err == nil && ok {
 		b.load([]byte(cached), time.Time{})
 	}
+	b.loadPosts(ctx, host)
 	refresh := time.NewTicker(time.Minute)
 	defer refresh.Stop()
 	sample := time.NewTicker(time.Second)
@@ -182,6 +185,7 @@ func (b *Blocker) Run(ctx context.Context, host Host) error {
 			desktop.HideBlock()
 			return nil
 		case <-refresh.C:
+			b.sendPosts(ctx, host, time.Now())
 			b.refresh(ctx, host)
 		case <-sample.C:
 			b.tellDecisionChange(time.Now())
@@ -364,6 +368,7 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 		Timeline    []policy.Segment `json:"timeline"`
 		Fingerprint string           `json:"fingerprint"`
 		Budget      json.RawMessage  `json:"budget"`
+		PostsSeen   *postsElsewhere  `json:"posts_seen"`
 	}
 	if err := json.Unmarshal(body, &now); err != nil {
 		return fmt.Errorf("decisions: %w", err)
@@ -378,6 +383,9 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 	b.timeline, b.fingerprint, b.raw = now.Timeline, now.Fingerprint, append([]byte{}, body...)
 	b.loadBudget(now.Budget)
 	b.learnDistractions(now.Timeline)
+	if now.PostsSeen != nil {
+		b.posts.elsewhere = *now.PostsSeen
+	}
 	if !fetchedAt.IsZero() {
 		b.fetchedAt = fetchedAt
 	}
@@ -461,6 +469,12 @@ func (b *Blocker) SiteDecision(host, address string) awserver.SiteDecision {
 	result := awserver.SiteDecision{Host: host}
 	if decision == nil || b.alwaysOpen(host) {
 		return result
+	}
+	if posts, ok := b.sitePosts(*decision, host, address); ok {
+		b.mu.Lock()
+		left := b.postsLeft(posts)
+		b.mu.Unlock()
+		return b.postsDecision(*decision, host, address, posts, left)
 	}
 	if BlocksSite(*decision, host) && !policy.AddressOpen(decision.OpenAddresses, address) {
 		result.Blocked, result.Mode, result.Reason = true, ModeLabel(decision.Mode), decision.Reason
@@ -565,6 +579,9 @@ func (b *Blocker) BrowserStatus() awserver.BrowserStatus {
 	status.Connected = true
 	status.Mode, status.Reason, status.BlockAll = ModeLabel(decision.Mode), decision.Reason, decision.BlockAll
 	status.BlockingSites = append(status.BlockingSites, decision.Blocked.Domains...)
+	if decision.Posts != nil {
+		status.Posts = &awserver.PostsLeft{PerDay: decision.Posts.PerDay, Left: b.postsLeft(*decision.Posts)}
+	}
 	for _, segment := range b.timeline {
 		if segment.From.After(now) && (segment.Decision.BlockAll || len(segment.Decision.Blocked.Domains) > 0) {
 			at := segment.From.UTC()

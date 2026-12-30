@@ -533,15 +533,28 @@ public struct LockReply: Codable, Equatable {
             case windDownMinutes = "wind_down_minutes"
         }
     }
+    /// Social media posts a day, X and Reddit together; 0 is no limit.
+    public struct PostLimit: Codable, Equatable {
+        public var perDay: Int
+        public init(perDay: Int) { self.perDay = perDay }
+        enum CodingKeys: String, CodingKey { case perDay = "per_day" }
+    }
     public var bedtime: Bedtime
     public var bedtimeNextFrom: String?
-    public init(bedtime: Bedtime, bedtimeNextFrom: String? = nil) {
+    /// Missing from a server that does not know the limit yet.
+    public var postLimit: PostLimit?
+    public var postLimitNextFrom: String?
+    public init(bedtime: Bedtime, bedtimeNextFrom: String? = nil, postLimit: PostLimit? = nil, postLimitNextFrom: String? = nil) {
         self.bedtime = bedtime
         self.bedtimeNextFrom = bedtimeNextFrom
+        self.postLimit = postLimit
+        self.postLimitNextFrom = postLimitNextFrom
     }
     enum CodingKeys: String, CodingKey {
         case bedtime
         case bedtimeNextFrom = "bedtime_next_from"
+        case postLimit = "post_limit"
+        case postLimitNextFrom = "post_limit_next_from"
     }
 }
 

@@ -31,7 +31,7 @@ install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Applicatio
 install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Managed Preferences/net.imput.helium.plist"
 # The same policy for the other Chromium browsers, so the extension is there
 # whichever one is used. Only Helium's copy is guarded.
-for browser in com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge; do
+for browser in com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge com.ardia.browser; do
   install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Managed Preferences/$browser.plist"
 done
 # LibreWolf and Firefox read enterprise policy from the managed preferences

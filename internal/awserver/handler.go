@@ -33,6 +33,10 @@ type Handler struct {
 	// extension knows it and was closed: the page's address and what was
 	// seen, such as a feed's selector showing.
 	TrimFailed func(host, address, what string)
+	// ShowPosts, when set, hears which social media posts a page is about to
+	// show and answers which of them it may, while the owner has a limit of
+	// posts a day.
+	ShowPosts func(host string, ids []string) PostsShown
 	// Status, when set, describes the decision in force for the extension.
 	Status func() BrowserStatus
 	// CheckIn, when set, hears each request from the Telemetry extension:
@@ -94,6 +98,7 @@ type BrowserStatus struct {
 	BlockAll      bool       `json:"block_all"`
 	NextBlockAt   *time.Time `json:"next_block_at,omitempty"`
 	NextBlockMode string     `json:"next_block_mode,omitempty"`
+	Posts         *PostsLeft `json:"posts,omitempty"`
 	FetchedAt     *time.Time `json:"decisions_fetched_at,omitempty"`
 }
 
@@ -112,7 +117,28 @@ type SiteDecision struct {
 	// Distraction marks an open site that is one of the owner's
 	// distractions, where the extension shows its counter.
 	Distraction bool `json:"distraction,omitempty"`
+	// Posts is what is left of the day's posts, with the trim "posts": the
+	// page shows them one by one and hides the rest.
+	Posts *PostsLeft `json:"posts,omitempty"`
 }
+
+// PostsLeft is the day's social media posts and how many are left of them.
+type PostsLeft struct {
+	PerDay int `json:"per_day"`
+	Left   int `json:"left"`
+}
+
+// PostsShown answers which posts a page may show. Limited is false while no
+// limit applies, when a page shows everything.
+type PostsShown struct {
+	Limited bool     `json:"limited"`
+	PerDay  int      `json:"per_day"`
+	Left    int      `json:"left"`
+	Shown   []string `json:"shown"`
+}
+
+// maxPostIDs is the most posts one page may ask about at once.
+const maxPostIDs = 200
 
 func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	origin := request.Header.Get("Origin")
@@ -186,6 +212,18 @@ func (h Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 			h.TrimFailed(host, input.URL, input.What)
 		}
 		writer.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if request.URL.Path == "/api/telemetry/posts" && request.Method == http.MethodPost && h.ShowPosts != nil {
+		var input struct {
+			Host string   `json:"host"`
+			IDs  []string `json:"ids"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 32<<10)).Decode(&input); err != nil || len(input.IDs) > maxPostIDs {
+			writeError(writer, http.StatusBadRequest, "body must be {host, ids}, with at most 200 ids")
+			return
+		}
+		writeJSON(writer, http.StatusOK, h.ShowPosts(strings.ToLower(strings.TrimSpace(input.Host)), input.IDs))
 		return
 	}
 	if request.URL.Path == "/api/telemetry/budget" && request.Method == http.MethodGet && h.Budget != nil {

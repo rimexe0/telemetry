@@ -13,7 +13,7 @@
   // Firefox stops the old copy without telling it, so what it put on the
   // page is taken away here too.
   document.dispatchEvent(new Event("telemetry-cover-replaced"));
-  for (const left of document.querySelectorAll("telemetry-cover, telemetry-counter, style[data-telemetry-trim]")) left.remove();
+  for (const left of document.querySelectorAll("telemetry-cover, telemetry-counter, telemetry-end, style[data-telemetry-trim]")) left.remove();
   let cover = null;
   let stopped = false;
   let mediaTimer = null;
@@ -38,6 +38,16 @@
   let doorId = null;
   let doorTimer = null;
   let doorTicks = 0;
+  // The day's social media posts, limited by posts.js. A page that started
+  // with posts left stays as it is after the last one; opening another page
+  // then finds the site closed.
+  const social = globalThis.telemetryPosts;
+  let limiter = null;
+  let startedWithPosts = false;
+  let postsTimer = null;
+  let postsLeft = 0;
+  let unknownFor = 0;
+  let ending = null;
   let chip = null;
   let chipText = null;
   let chipTimer = null;
@@ -118,6 +128,7 @@
   }
 
   function trim(decision) {
+    if (trimmed && trimmed.trim !== decision.trim) untrim();
     trimmed = decision;
     if (!trimStyle) {
       trimStyle = document.createElement("style");
@@ -128,7 +139,97 @@
     trimTimer ??= setInterval(checkTrim, 1000);
   }
 
+  // Shows the page's posts one by one out of the day's.
+  function limitPosts(decision) {
+    if (trimmed && trimmed.trim !== "posts") untrim();
+    trimmed = decision;
+    startedWithPosts = true;
+    if (!trimStyle) {
+      trimStyle = document.createElement("style");
+      trimStyle.setAttribute("data-telemetry-trim", "");
+      trimStyle.textContent = social.css(social.siteOf(location.hostname));
+    }
+    if (!trimStyle.isConnected) document.documentElement.append(trimStyle);
+    if (!limiter) {
+      limiter = social.watch({ host: location.hostname, told: tellPosts,
+        claim: (ids, answer) => {
+          try {
+            chrome.runtime.sendMessage({ type: "posts", host: location.hostname, ids }, (reply) => answer(chrome.runtime.lastError ? null : reply));
+          } catch {
+            answer(null);
+          }
+        } });
+    } else if (postsLeft === 0 && decision.posts.left > 0) {
+      limiter.refresh(); // a new day
+    }
+    postsLeft = decision.posts.left;
+    postsTimer ??= setInterval(checkPosts, 1000);
+    leftChip(decision.posts.left, decision.posts.per_day);
+  }
+
+  function checkPosts() {
+    if (!trimStyle.isConnected) document.documentElement.append(trimStyle);
+    // A post can be on the page a moment before its buttons, by which it is
+    // known; only a lasting one means the layout changed.
+    const what = limiter.changed();
+    unknownFor = what ? unknownFor + 1 : 0;
+    if (unknownFor < 4) return;
+    trimFailed = true;
+    chrome.runtime.sendMessage({ type: "trim-failed", host: location.hostname, url: location.href, what }, () => void chrome.runtime.lastError);
+    apply(trimmed);
+  }
+
+  // The posts left, in the counter's corner, and the line where the page ends.
+  function tellPosts({ left, perDay, end }) {
+    if (!limiter) return;
+    postsLeft = left;
+    leftChip(left, perDay);
+    if (!end) {
+      ending?.remove();
+      return;
+    }
+    ending ??= buildEnd();
+    ending.shadow.textContent = social.left(0, perDay);
+    for (const [name, value] of Object.entries({ top: end.top, left: end.left, width: end.width })) ending.host.style.setProperty(name, value + "px", "important");
+    if (!ending.host.isConnected) document.documentElement.append(ending.host);
+  }
+
+  function leftChip(left, perDay) {
+    chip ??= buildChip();
+    chipText.textContent = left > 0 ? social.left(left, perDay) : "";
+    if (left > 0 && !chip.isConnected) document.documentElement.append(chip);
+    if (left === 0) chip.remove();
+  }
+
+  function buildEnd() {
+    const host = document.createElement("telemetry-end");
+    const forced = { all: "initial", position: "fixed", "z-index": "2147483646", display: "block", visibility: "visible", opacity: "1", "pointer-events": "none" };
+    for (const [name, value] of Object.entries(forced)) host.style.setProperty(name, value, "important");
+    const shadow = host.attachShadow({ mode: "closed" });
+    shadow.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .end { font: 600 15px/1.4 -apple-system, system-ui, sans-serif; color: #eeeeeb; background: #111213; text-align: center;
+               box-sizing: border-box; padding: 28px 16px; }
+      </style>
+      <div class="end"></div>`;
+    return { host, shadow: shadow.querySelector(".end"), remove: () => host.remove() };
+  }
+
+  function stopPosts() {
+    limiter?.stop();
+    clearInterval(postsTimer);
+    ending?.remove();
+    limiter = postsTimer = null;
+    startedWithPosts = false;
+    unknownFor = 0;
+  }
+
   function untrim() {
+    if (limiter) {
+      stopPosts();
+      chip?.remove();
+    }
     clearInterval(trimTimer);
     trimStyle?.remove();
     trimStyle = trimTimer = trimmed = null;
@@ -187,7 +288,7 @@
     shadow.querySelector(".reason").textContent = decision.reason || "This site is blocked right now.";
     shadow.querySelector(".closed").textContent = decision.trimFailed
       ? `This ${location.hostname} page looks different from what the blocker knows, so the site is closed until the block ends.`
-      : `${location.hostname} is closed right now. The page will come back when the block ends.`;
+      : decision.trim === "posts" ? "" : `${location.hostname} is closed right now. The page will come back when the block ends.`;
     shadow.querySelector(".back").addEventListener("click", () => history.back());
     // A Short is covered, since its page scrolls on into the Shorts feed; the
     // same video can play on the trimmed video page. Only the owner's click
@@ -361,6 +462,12 @@
   }
 
   function apply(decision) {
+    if (decision && decision.blocked && decision.trim === "posts" && social && decision.posts && !trimFailed && (decision.posts.left > 0 || startedWithPosts)) {
+      hide();
+      counter(decision);
+      limitPosts(decision);
+      return;
+    }
     if (decision && decision.blocked && TRIMS[decision.trim] && !trimFailed) {
       hide();
       trim(decision);
@@ -394,6 +501,8 @@
     address = location.href;
     ticksOnAddress = 0;
     trimFailed = false;
+    startedWithPosts = false;
+    limiter?.refresh();
     check();
   }, 1000);
   document.addEventListener("telemetry-cover-replaced", () => {

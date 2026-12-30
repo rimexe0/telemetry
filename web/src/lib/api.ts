@@ -995,13 +995,17 @@ export type LockResponse = {
   lock: SettingsLock; lock_next?: SettingsLock; lock_next_from?: string;
   bedtime: Bedtime; bedtime_next?: Bedtime; bedtime_next_from?: string; state: LockState;
   extension: ExtensionRule; extension_next?: ExtensionRule; extension_next_from?: string;
+  post_limit?: PostLimit; post_limit_next?: PostLimit; post_limit_next_from?: string;
 };
+
+/** Social media posts a day, X and Reddit together; 0 is no limit. */
+export type PostLimit = { per_day: number };
 
 export async function getLock(): Promise<LockResponse> {
   return request<LockResponse>('/v1/lock');
 }
 
-export async function saveLock(input: { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule }): Promise<LockResponse> {
+export async function saveLock(input: { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule; post_limit?: PostLimit }): Promise<LockResponse> {
   return request<LockResponse>('/v1/lock', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input)
   });
@@ -1021,7 +1025,7 @@ export async function unlockWithPin(pin: string): Promise<string> {
 /** Which changed rules would only start on a later day, without saving. */
 export type RulePreview = { waits_until: Record<string, string> };
 
-export async function previewLock(input: { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule }): Promise<RulePreview> {
+export async function previewLock(input: { lock?: SettingsLock; bedtime?: Bedtime; extension?: ExtensionRule; post_limit?: PostLimit }): Promise<RulePreview> {
   return request<RulePreview>('/v1/lock?preview=1', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 }
 
