@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the Mac's MDM enrollment profile.
 
-Usage: enrollment.py SERVER_URL TOPIC IDENTITY_P12 P12_PASSWORD POLICY_PLIST OUT SERVER_CA_PEM
+Usage: enrollment.py SERVER_URL TOPIC IDENTITY_P12 P12_PASSWORD_FILE POLICY_PLIST OUT SERVER_CA_PEM
 
 POLICY_PLIST is the Chromium browsers' policy; Firefox and LibreWolf get
 theirs from this script. Policy cannot let LibreWolf install a package
@@ -16,8 +16,10 @@ only on a Mac enrolled in MDM; with it, the extension shows as managed by the
 organization and cannot be switched off or removed in the browser, as on
 Linux (owner request 2026-11-24).
 
-The MDM may only list and install profiles (AccessRights 3): it cannot lock
-or erase the Mac, query it, or install apps. Removing the profile in System
+The MDM may only list, install and remove profiles (AccessRights 3): it cannot
+lock or erase the Mac, query it, or install apps. A profile it installed could
+still change what the Mac trusts or where its traffic goes, so whoever controls
+the server matters; install-mdm.sh says so before it does anything. Removing the profile in System
 Settings → Device Management un-enrolls the Mac.
 """
 import base64
@@ -26,7 +28,9 @@ import plistlib
 import sys
 import uuid
 
-server, topic, p12_path, p12_password, policy_path, out, server_ca = sys.argv[1:8]
+server, topic, p12_path, p12_password_path, policy_path, out, server_ca = sys.argv[1:8]
+# From a file: other users of the server could read it among the arguments.
+p12_password = open(p12_password_path).read().strip()
 policy = plistlib.load(open(policy_path, "rb"))
 # Profiles carry certificates as DER.
 pem = open(server_ca).read()
@@ -67,7 +71,7 @@ payloads = [
         # macOS refuses an MDM payload that does not say it handles the user
         # channel too; NanoMDM does.
         "ServerCapabilities": ["com.apple.mdm.per-user-connections"],
-        # 1: list profiles, 2: install and remove profiles. Nothing else.
+        # 1: list profiles, 2: install and remove profiles.
         "AccessRights": 3,
     },
 ]
@@ -133,8 +137,9 @@ profile = {
     "PayloadIdentifier": "cyou.rime.telemetry.enrollment",
     "PayloadUUID": str(uuid.uuid4()).upper(),
     "PayloadDisplayName": "Telemetry",
-    "PayloadDescription": "Enrolls this Mac in your own Telemetry MDM so browsers install the Telemetry extension by policy. "
-                          "The MDM can only list and install profiles; it cannot lock, erase or inspect the Mac.",
+    "PayloadDescription": "Puts this Mac under device management run by your own Telemetry server, so browsers keep the Telemetry extension. "
+                          "That server may list, add and remove configuration profiles on this Mac. It may not lock or erase it, read files or install apps. "
+                          "Install it only on your own Mac, from your own server. Removing this profile undoes it.",
     "PayloadOrganization": "Telemetry",
     "PayloadScope": "System",
     "PayloadContent": payloads,

@@ -184,8 +184,8 @@
           </li>
           <li class="body">
             <h3>Mac only: two permissions</h3>
-            <p>Grant <b>Accessibility</b> to Telemetry Desktop when macOS asks (System Settings → Privacy &amp; Security → Accessibility). That's how it reads the window in front and hides blocked apps. Then open your browser: the extension is installed by policy and turns itself on.</p>
-            <p class="aside">Chrome on a Mac that isn't company-managed may refuse an extension installed by policy. If it doesn't show up, the installer tells you how to load it yourself in two clicks.</p>
+            <p>Grant <b>Accessibility</b> to Telemetry Desktop when macOS asks (System Settings → Privacy &amp; Security → Accessibility). That's how it reads the window in front and hides blocked apps. Then open your browser: it asks once whether to turn the Telemetry extension on. Say yes.</p>
+            <p class="aside">Some browsers don't ask. If the extension doesn't show up, the installer tells you how to load it yourself in two clicks.</p>
           </li>
         </ol>
       </article>
@@ -269,9 +269,49 @@
       </article>
     </section>
 
+    <section id="managed" class="deck">
+      <article class="card wide reveal" data-hue="Advanced: lock the extension on a Mac">
+        <div class="card-head"><h2>Advanced · Lock the extension on a Mac <small>you probably don't need this</small></h2><span class="num">06</span></div>
+        <p>Telemetry works without this. But on a Mac you can still switch the extension off in the browser at 2 a.m. If you want that button gone, macOS allows it in one way only: the Mac has to be under <b>device management</b> (MDM), the system companies and schools use to control their laptops.</p>
+        <p>So this makes you your own IT department. A small open-source MDM, <a href="https://github.com/micromdm/nanomdm">NanoMDM</a>, runs on <b>your own server</b>, inside your tailnet. The setup is part of the server you already installed. It downloads NanoMDM and Caddy from their own GitHub pages, and nothing about you or your Mac is sent to us.</p>
+        <div class="callout body">
+          <p><b>Know this first</b></p>
+          <ul>
+            <li><b>Your server gets power over that Mac.</b> It may look at, add and remove configuration profiles. It may not lock or erase the Mac, read your files or install apps. But a profile can do a lot by itself: force another browser extension, send your web traffic somewhere else, or make the Mac trust a new certificate. Ours only keeps the extension. Someone who breaks into your server could try to add one that does worse.</li>
+            <li><b>Only on your own Mac.</b> Not one from work or school, and not one that's already managed. Never on someone else's without them knowing and agreeing: that's stalking, not self-control.</li>
+            <li><b>It covers every account on that Mac.</b> If you share it, ask the others first.</li>
+            <li><b>macOS will warn you</b> that the profile is unsigned and allows remote management, and it treats the Mac as supervised while it's installed. The warning is real. Read it.</li>
+            <li><b>If your server dies, your Mac is fine.</b> The rule stays until you remove it, and removing it doesn't need the server.</li>
+          </ul>
+        </div>
+        <p><b>The way out:</b> on the Mac, <b>System Settings → General → Device Management</b> (macOS 13 and 14: <b>Privacy &amp; Security → Profiles</b>), choose <b>Telemetry</b> and remove it. The extension can be switched off again right away.</p>
+        <ol class="steps">
+          <li class="body">
+            <h3>Read it on your server</h3>
+            <p>This only explains. It changes nothing, and it says where the files are, so you can read every line.</p>
+            <div class="code"><pre><span class="prompt">$ </span><span data-copy>~/telemetry/bin/telemetryd manage-mac --explain</span></pre></div>
+          </li>
+          <li class="body">
+            <h3>Set it up</h3>
+            <p>It explains again and goes on only if you type <code>manage my mac</code>. It needs you at a terminal: a script or an agent can't say yes for you.</p>
+            <div class="code"><pre><span class="prompt">$ </span><span data-copy>~/telemetry/bin/telemetryd manage-mac</span></pre></div>
+          </li>
+          <li class="body">
+            <h3>Take the profile, on the Mac</h3>
+            <p>With Tailscale on, open the panel: <b>Settings → Devices → Advanced: keep the extension on a Mac</b>. The profile waits for an hour and can be taken once. Want to check it? It's a text file: <code>ServerURL</code> should be your own server and <code>AccessRights</code> should be <code>3</code>.</p>
+          </li>
+          <li class="body">
+            <h3>Install it, then delete the file</h3>
+            <p>Open the file, then find <b>Telemetry</b> under Device Management, read what macOS says and click <b>Install</b>. Then delete the file from Downloads: it holds that Mac's private key. Quit the browser completely and open it again.</p>
+          </li>
+        </ol>
+        <p class="aside">Each profile is for one Mac; run the command again for another. It needs a 64-bit Intel or AMD server. It works in Chrome, Brave, Edge, Helium, Chromium, Ardia, LibreWolf and Firefox, though Firefox only takes a release Mozilla signed. The server's certificate lasts about two years; running the command again renews it. To stop it on the server: <code>telemetryd manage-mac --remove</code>, after removing the profile on the Mac.</p>
+      </article>
+    </section>
+
     <section id="trouble" class="deck">
       <article class="card wide reveal" data-hue="If something's off">
-        <div class="card-head"><h2>If something's off</h2><span class="num">06</span></div>
+        <div class="card-head"><h2>If something's off</h2><span class="num">07</span></div>
         <div class="faq body">
           <details>
             <summary>The panel says a device is silent</summary>
@@ -295,7 +335,7 @@
           </details>
           <details>
             <summary>How do I remove it?</summary>
-            <p>Revoke the device under <b>Devices</b> so it can't send anything more. On Android, uninstall it like any other app. A one-command uninstaller for computers isn't there yet: the <a href="https://github.com/rimexe0/telemetry#readme">README</a> lists the services the installer adds. Your history stays on the server until you delete its Docker volume.</p>
+            <p>Revoke the device under <b>Devices</b> so it can't send anything more. On Android, uninstall it like any other app. A one-command uninstaller for computers isn't there yet: the <a href="https://github.com/rimexe0/telemetry#readme">README</a> lists the services the installer adds. Your history stays on the server until you delete its Docker volume. If you <a href="#managed">locked the extension on a Mac</a>, remove that profile on the Mac first.</p>
           </details>
           <details>
             <summary>Something else</summary>

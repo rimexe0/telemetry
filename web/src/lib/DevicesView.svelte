@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Device } from './api';
   import AddDevice from './AddDevice.svelte';
+  import ManagedMac from './ManagedMac.svelte';
 
   // Settings › Devices: add a device with a setup code, and the connected
   // ones, each removable. The page loads the list.
@@ -27,6 +28,7 @@
     {:else}<p class="muted empty">{loading ? 'Loading…' : 'No devices'}</p>{/each}
   </div>
 </section>
+<ManagedMac />
 
 <style>
   .devices { margin-top: 12px; }

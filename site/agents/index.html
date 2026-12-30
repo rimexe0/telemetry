@@ -90,10 +90,34 @@ curl -fsSL https://te.rime.cyou/i/linux | bash    # Linux (window tracking needs
 <ul>
 <li>The <b>person</b> opens the panel and clicks <b>Connect</b> on the "… wants to connect" banner.</li>
 <li>On a Mac, the <b>person</b> grants Accessibility to Telemetry Desktop when macOS asks.</li>
-<li>The browser extension installs by policy for Chromium browsers. Chrome on an unmanaged Mac may refuse it, and the installer explains how to load it instead.</li>
+<li>On Linux the browser extension installs by policy. On a Mac the browser asks the <b>person</b> once whether to turn it on; if it doesn't, the installer explains how to load it.</li>
 </ul>
 <h3>5c. The phone (the person does this)</h3>
 <p>They install Tailscale from the Play Store and sign in. Then, in the panel on a computer, they open <b>Settings → Devices → Add a device</b> and scan the QR with the phone's camera. The page it opens offers the app (Obtainium, which keeps it updated, or the APK) and then opens it with the code, so it connects at once. They grant the permissions it asks for. Without the QR, they type the server address and the setup code into the app. You can't do this part for them unless the phone is connected to a Mac with USB debugging on, in which case <code>install-phone.sh</code> from the release can grant permissions over adb.</p>
+<h3>5d. Locking the extension on a Mac: only if they ask</h3>
+<p><b>Don't offer this, and don't mention it as a next step.</b> It is for a person who asks, in their own words, that they shouldn't be able to switch off or remove the browser extension on their Mac. macOS allows that only on a Mac under device management (MDM), so it sets up a small MDM on their own server and enrolls their Mac in it.</p>
+<p><b>Before anything else, tell them, in your own words:</b></p>
+<ul>
+<li>It is the system companies use to control work laptops, run by them, on their own server. Nothing about them or the Mac goes to Telemetry's authors.</li>
+<li>Whoever controls that server may look at, add and remove configuration profiles on the Mac. They may not lock or erase it, read files or install apps. But a profile can force another browser extension, redirect web traffic or make the Mac trust a new certificate. A break-in on the server becomes a risk to the Mac.</li>
+<li>It covers every account on that Mac. macOS treats the Mac as supervised and will warn them about an unsigned profile that allows remote management. That warning is real.</li>
+<li>The way out: System Settings → General → Device Management (macOS 13 and 14: Privacy &amp; Security → Profiles) → Telemetry → Remove. It works even when the server is gone.</li>
+<li>If you work on that server for them, you can reach the keys there too.</li>
+</ul>
+<p><b>Then ask, and wait for the answers:</b></p>
+<ol>
+<li>Is this your own Mac, not one from work or school?</li>
+<li>Is it already managed by anyone?</li>
+<li>Does anyone else use it? Do they know, and agree?</li>
+<li>Can anyone else get into the server?</li>
+<li>Do you want me to read the setup with you first?</li>
+<li>Knowing all this, do you want it?</li>
+</ol>
+<p><b>Refuse, and say why, if</b> the Mac belongs to an employer or a school, or is already managed; if it is someone else's Mac (a partner, a child, an employee, a friend) or you suspect its user doesn't know; if other people who share it haven't agreed; or if strangers can get into the server. If they hesitate, stop: Telemetry works without it.</p>
+<p><b>With a clear yes, the person does it, not you.</b> They run this in a terminal on the server:</p>
+<div class="code"><pre>~/telemetry/bin/telemetryd manage-mac</pre></div>
+<p>It explains once more and waits for them to type a phrase. It refuses to run without a terminal. Then they take the profile from the panel on that Mac (<b>Settings → Devices → Advanced</b>), install it in System Settings, delete the downloaded file, and restart the browser. You may run <code>telemetryd manage-mac --explain</code> for them; it changes nothing.</p>
+<p><b>Never</b> type the phrase for them or get around the question; open, print, copy or save the profile or anything in <code>~/mdm</code>; install the profile for them; or change what the profile may do.</p>
 <h3>6. Connecting an assistant (optional, recommended)</h3>
 <p>Ask first: this gives the assistant, and its provider, read access to everything in step 1. With a yes, for Claude Code:</p>
 <div class="code"><pre>claude mcp add --scope user --transport http telemetry https://SERVER/mcp --header &quot;Authorization: Bearer READ_TOKEN&quot;</pre></div>
@@ -106,11 +130,12 @@ codex mcp add telemetry --url https://SERVER/mcp --bearer-token-env-var TELEMETR
 <h2>Rules for you, the agent</h2>
 <ul>
 <li>Don't skip, weaken or work around security: no opening ports, no disabling signature checks, no running the server as root, no <code>chmod 777</code>, no turning off disk encryption or the firewall.</li>
+<li>Never bring up locking the extension on a Mac (5d) yourself, and never help put it on a Mac that isn't the person's own.</li>
 <li>Don't print the panel token or the read token more often than needed. Don't save them in memory files, notes or commits.</li>
 <li>Steps that need the person (passwords, macOS permissions, approving devices, anything on the phone) are theirs. Tell them exactly what to click.</li>
 <li>If something fails, say what failed and what you tried. Don't invent workarounds that change how the system is secured.</li>
 <li>Sign-in: the panel token works on its own. If the person wants account sign-in, they can bring their own Clerk keys under <b>Sign-in</b> in the panel (only the publishable key, never the secret key). <code>telemetryd -reset-sign-in</code> on the server turns the panel token back on if they get locked out.</li>
-<li>To uninstall: revoke the device in the panel under Devices, then remove the services the installers added (the README lists them). The server's data lives in its Docker volume until it is deleted.</li>
+<li>To uninstall: if the extension was locked on a Mac (5d), the person removes that profile first. Revoke the device in the panel under Devices, then remove the services the installers added (the README lists them). The server's data lives in its Docker volume until it is deleted.</li>
 </ul>
 
       </article>

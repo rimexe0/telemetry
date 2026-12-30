@@ -104,7 +104,7 @@ const freshListeners = new Set<(path: string) => void>();
 const SETTLED_MS = 2_000;
 const MAX_ENTRIES = 200;
 const MAX_BODY = 2 << 20;
-const uncached = ['/v1/panel/session', '/v1/auth/config', '/v1/lock', '/v1/pairing', '/v1/settings/sign-in'];
+const uncached = ['/v1/panel/session', '/v1/auth/config', '/v1/lock', '/v1/pairing', '/v1/settings/sign-in', '/v1/mac-profile'];
 /** Resources whose changes move another's answers too. */
 const related: Record<string, string[]> = {
   habits: ['budget', 'reasons', 'device', 'earn'],
@@ -1009,6 +1009,23 @@ export async function saveLock(input: { lock?: SettingsLock; bedtime?: Bedtime; 
   return request<LockResponse>('/v1/lock', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input)
   });
+}
+
+/** Whether a profile that enrolls a Mac waits on the server, and until when. */
+export async function getMacProfile(): Promise<{ ready: boolean; expires_at?: string }> {
+  return request<{ ready: boolean; expires_at?: string }>('/v1/mac-profile');
+}
+
+/** Takes the waiting profile. It is gone from the server afterwards. */
+export async function takeMacProfile(): Promise<string> {
+  const { response, text } = await send('/v1/mac-profile', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ understood: true })
+  });
+  if (!response.ok) {
+    const detail = (parse(text) as { error?: { detail?: string } } | undefined)?.error?.detail;
+    throw new Error(detail ?? `The server answered ${response.status}.`);
+  }
+  return text;
 }
 
 export async function setPin(current: string, pin: string): Promise<void> {
