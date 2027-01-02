@@ -36,9 +36,10 @@ func TestSinglePagesCloseEveryFeed(t *testing.T) {
 		"https://www.reddit.com/r/learnart/":                 "closed",
 		"https://www.reddit.com/search/?q=a":                 "closed",
 		"https://www.reddit.com/r/learnart/comments/1abc/x/": "reddit",
-		"https://www.youtube.com/":                           "closed",
-		"https://www.youtube.com/results?search_query=a":     "closed",
+		"https://www.youtube.com/":                           "youtube",
+		"https://www.youtube.com/results?search_query=a":     "youtube",
 		"https://www.youtube.com/shorts/abcdef":              "closed",
+		"https://www.youtube.com/feed/subscriptions":         "closed",
 		"https://www.youtube.com/@someone":                   "closed",
 		"https://www.youtube.com/watch?v=abc":                "youtube",
 		"https://nhentai.net/g/1/":                           "closed",
@@ -199,7 +200,7 @@ func TestSavedSettingsReachThePagesForAWeek(t *testing.T) {
 	}{{0, true}, {6 * 24 * time.Hour, true}, {7*24*time.Hour + 23*time.Hour, true}, {8*24*time.Hour + time.Hour, false}} {
 		up = 100*time.Hour + step.after
 		for address, trim := range map[string]string{"https://x.com/home": "", "https://x.com/artist/status/1": "x", "https://www.reddit.com/": "",
-			"https://www.reddit.com/r/learnart/comments/1abc/x/": "reddit", "https://www.youtube.com/": "", "https://www.youtube.com/watch?v=abc": "youtube",
+			"https://www.reddit.com/r/learnart/comments/1abc/x/": "reddit", "https://www.youtube.com/": "youtube", "https://www.youtube.com/shorts/abc": "", "https://www.youtube.com/watch?v=abc": "youtube",
 			"https://nhentai.net/": "", "https://pawchive.pw/post": ""} {
 			if d := b.SiteDecision(hostOf(address), address); d.Blocked != step.held || (step.held && d.Trim != trim) {
 				t.Errorf("after %s %s: %+v", step.after, address, d)

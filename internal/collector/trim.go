@@ -46,11 +46,9 @@ func pageTrim(host, address string, single bool) string {
 	switch strings.TrimPrefix(strings.ToLower(host), "www.") {
 	case "youtube.com":
 		// The home page shows only the search bar; search results and
-		// videos show without suggestions.
-		if path == "/watch" || path == "/playlist" || strings.HasPrefix(path, "/live/") {
-			return "youtube"
-		}
-		if !single && (path == "" || path == "/" || path == "/results") {
+		// videos show without suggestions (owner 2027-01-02: keep the
+		// trimmed search bar and results open under single_pages too).
+		if path == "" || path == "/" || path == "/results" || path == "/watch" || path == "/playlist" || strings.HasPrefix(path, "/live/") {
 			return "youtube"
 		}
 	case "reddit.com":
