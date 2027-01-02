@@ -269,8 +269,10 @@ class TelemetryAccessibilityService : AccessibilityService() {
             }
             budget == null -> {
                 button("Go back", ::goHome)
-                // With the budget off nothing changes: the emergency unlock stays.
-                button("Emergency: open everything for ${Emergency.LENGTH.toMinutes()} min") {
+                // With the budget off nothing changes: the emergency unlock stays, unless the settings lock waits.
+                if (decision.holdMinutes > 0) {
+                    text("To open it, ask in Telemetry: Settings, Extra security. It opens ${BudgetText.minutes(decision.holdMinutes.toDouble())} later.", 15f)
+                } else button("Emergency: open everything for ${Emergency.LENGTH.toMinutes()} min") {
                     removeOverlay()
                     Thread { runCatching { Emergency.start(this@TelemetryAccessibilityService) } }.start()
                 }

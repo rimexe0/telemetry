@@ -18,6 +18,11 @@ data class BlockDecision(
     val focus: Boolean = false,
     /** A break: the break screen covers everything (docs/tasks-and-pomodoro.md). */
     val rest: Boolean = false,
+    /**
+     * Minutes this phone keeps to the last decision without the server, the settings lock's wait. Above zero
+     * the emergency button is not offered either: it opened everything in one tap (owner 2027-01-02).
+     */
+    val holdMinutes: Long = 0,
 ) {
     val active: Boolean get() = blockAll || blocked.isNotEmpty()
 }
@@ -53,7 +58,10 @@ object BlockPolicy {
                 return parse(segment.getJSONObject("decision"))
             }
         }
-        return null
+        // Days without the server: a lock that waits holds what was closed for that wait.
+        val last = timeline.getJSONObject(timeline.length() - 1)
+        val end = Instant.parse(last.getString("to"))
+        return parse(last.getJSONObject("decision")).takeIf { !now.isBefore(end) && now.isBefore(end.plusSeconds(it.holdMinutes * 60)) }
     }
 
     fun parse(decision: JSONObject): BlockDecision = BlockDecision(
@@ -66,6 +74,7 @@ object BlockPolicy {
         grayscale = decision.optBoolean("grayscale"),
         focus = decision.optBoolean("focus"),
         rest = decision.optBoolean("rest"),
+        holdMinutes = decision.optLong("hold_minutes"),
     )
 
     /**

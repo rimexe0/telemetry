@@ -121,4 +121,17 @@ class BlockPolicyTest {
         assertEquals("work", BlockPolicy.at(json, Instant.parse("2026-09-28T05:59:57Z"))?.mode)
         assertNull(BlockPolicy.at(json, Instant.parse("2026-09-28T05:40:00Z")))
     }
+
+    @Test
+    fun aWaitingLockHoldsTheLastDecisionWithoutTheServer() {
+        fun answer(hold: String) = """
+            {"timeline":[{"from":"2027-01-02T06:00:00Z","to":"2027-01-09T06:00:00Z","decision":{"mode":"closed","reason":"Distractions are closed."$hold,
+              "blocked":{"android_packages":["com.twitter.android"]},"always_allowed":{"android_packages":["com.whatsapp"]}}}]}
+        """.trimIndent()
+        val held = answer(""","hold_minutes":1440""")
+        assertEquals(1440L, BlockPolicy.at(held, Instant.parse("2027-01-05T06:00:00Z"))?.holdMinutes)
+        assertTrue(BlockPolicy.shouldBlock(BlockPolicy.at(held, Instant.parse("2027-01-10T05:59:00Z")), "com.twitter.android", safe))
+        assertNull(BlockPolicy.at(held, Instant.parse("2027-01-10T06:00:00Z")))
+        assertNull(BlockPolicy.at(answer(""), Instant.parse("2027-01-09T06:00:00Z")))
+    }
 }
