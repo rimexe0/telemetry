@@ -90,8 +90,8 @@ func TestADeletedAppIsPutBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := restoreApp(kept, app, os.Getuid()); err != nil {
-		t.Fatal(err)
+	if restored, err := restoreApp(kept, app, os.Getuid()); err != nil || !restored {
+		t.Fatalf("restored=%v err=%v", restored, err)
 	}
 	if got, err := os.ReadFile(filepath.Join(app, "Contents/MacOS/telemetry-desktop")); err != nil || string(got) != "program" {
 		t.Fatalf("the app was not put back: %v", err)
@@ -104,10 +104,39 @@ func TestADeletedAppIsPutBack(t *testing.T) {
 	if err := os.WriteFile(program, []byte("newer"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoreApp(kept, app, os.Getuid()); err != nil {
-		t.Fatal(err)
+	if restored, err := restoreApp(kept, app, os.Getuid()); err != nil || restored {
+		t.Fatalf("restored=%v err=%v", restored, err)
 	}
 	if got, _ := os.ReadFile(program); string(got) != "newer" {
 		t.Fatal("a newer app was replaced")
+	}
+	// Deleting the executable inside the app bundle still triggers a restore.
+	if err := os.Remove(program); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := restoreApp(kept, app, os.Getuid()); err != nil || !restored {
+		t.Fatalf("deleted inner binary was not restored: restored=%v err=%v", restored, err)
+	}
+	if got, err := os.ReadFile(program); err != nil || string(got) != "program" {
+		t.Fatalf("inner binary not put back: %v %q", err, got)
+	}
+}
+
+func TestRestorePoliciesGuardsEveryBrowserPolicy(t *testing.T) {
+	dir := t.TempDir()
+	kept, managed := filepath.Join(dir, "kept"), filepath.Join(dir, "managed")
+	os.MkdirAll(kept, 0o755)
+	os.MkdirAll(managed, 0o755)
+	os.WriteFile(filepath.Join(kept, "org.mozilla.firefox.plist"), []byte("firefox"), 0o644)
+	os.WriteFile(filepath.Join(kept, "com.ardia.browser.plist"), []byte("ardia"), 0o644)
+	os.WriteFile(filepath.Join(managed, "com.ardia.browser.plist"), []byte("tampered"), 0o644)
+	if err := restorePolicies(kept, managed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(managed, "org.mozilla.firefox.plist")); string(got) != "firefox" {
+		t.Fatalf("firefox policy = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(managed, "com.ardia.browser.plist")); string(got) != "ardia" {
+		t.Fatalf("ardia policy = %q", got)
 	}
 }
