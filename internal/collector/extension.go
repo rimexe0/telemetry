@@ -19,8 +19,8 @@ var (
 	extensionBrowsers = map[string]string{
 		"net.imput.helium": "Helium", "com.google.Chrome": "Chrome", "com.google.Chrome.canary": "Chrome Canary",
 		"org.chromium.Chromium": "Chromium", "com.brave.Browser": "Brave", "com.microsoft.edgemac": "Edge",
-		"company.thebrowser.Browser": "Arc", "com.vivaldi.Vivaldi": "Vivaldi", "com.operasoftware.Opera": "Opera",
-		"net.librewolf.librewolf": "LibreWolf", "org.mozilla.firefox": "Firefox",
+		"com.ardia.browser": "Ardia", "company.thebrowser.Browser": "Arc", "com.vivaldi.Vivaldi": "Vivaldi",
+		"com.operasoftware.Opera": "Opera", "net.librewolf.librewolf": "LibreWolf", "org.mozilla.firefox": "Firefox",
 		// Linux: the desktop file names KWin reports.
 		"helium": "Helium", "google-chrome": "Chrome", "chromium": "Chromium", "chromium-browser": "Chromium",
 		"brave-browser": "Brave", "microsoft-edge": "Edge", "vivaldi-stable": "Vivaldi", "opera": "Opera",
