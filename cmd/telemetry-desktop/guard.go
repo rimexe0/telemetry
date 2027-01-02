@@ -32,6 +32,8 @@ func guard(arguments []string) error {
 	restore := flags.String("restore", "", "a copy of the job file to put back when -plist is missing")
 	policy := flags.String("policy", "", "the browser policy file the extension is installed by")
 	policySource := flags.String("policy-source", "", "the system's copy of the policy file, put back when -policy differs")
+	policiesDir := flags.String("policies-dir", "", "the managed preferences directory for browser policies")
+	policiesSource := flags.String("policies-source", "", "the system's copies of browser policies, put back into -policies-dir when changed or missing")
 	app := flags.String("app", "", "the collector's app")
 	appSource := flags.String("app-source", "", "the system's copy of the app, put back when -app is missing")
 	flags.Parse(arguments)
@@ -44,10 +46,18 @@ func guard(arguments []string) error {
 			log.Printf("guard: %v", err)
 		}
 	}
-	// Deleting the app is no quicker way out than asking the settings lock to
-	// open (owner request 2027-01-02); remove-watchdog.sh is the way out.
+	if *policiesDir != "" && *policiesSource != "" {
+		if err := restorePolicies(*policiesSource, *policiesDir); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	}
+	// Deleting the app (or an executable inside it) is no quicker way out than
+	// asking the settings lock to open (owner request 2027-01-02);
+	// remove-watchdog.sh is the way out.
+	restoredApp := false
 	if *app != "" && *appSource != "" {
-		if err := restoreApp(*appSource, *app, *uid); err != nil {
+		var err error
+		if restoredApp, err = restoreApp(*appSource, *app, *uid); err != nil {
 			log.Printf("guard: %v", err)
 		}
 	}
@@ -58,6 +68,9 @@ func guard(arguments []string) error {
 	}
 	output, err := exec.Command("launchctl", "print", domain+"/"+*label).CombinedOutput()
 	action := guardAction(err == nil, string(output))
+	if restoredApp && action == "" {
+		action = "reload"
+	}
 	if action == "" {
 		return nil
 	}
@@ -122,21 +135,62 @@ func restorePolicy(source, target string) error {
 	return nil
 }
 
+// restorePolicies puts back every kept browser policy in sourceDir that is
+// missing or changed in targetDir.
+func restorePolicies(sourceDir, targetDir string) error {
+	entries, err := os.ReadDir(sourceDir)
+	if err != nil {
+		return fmt.Errorf("read kept policies: %w", err)
+	}
+	var firstErr error
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".plist") {
+			continue
+		}
+		if err := restorePolicy(filepath.Join(sourceDir, entry.Name()), filepath.Join(targetDir, entry.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// appIntact reports whether target still has every executable present in
+// source, so deleting a binary inside the app bundle triggers a restore too.
+func appIntact(source, target string) bool {
+	if _, err := os.Stat(target); err != nil {
+		return false
+	}
+	for _, rel := range []string{"Contents/MacOS/telemetry-desktop", "Contents/Helpers/telemetry-desktop"} {
+		if _, err := os.Stat(filepath.Join(source, rel)); err != nil {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(target, rel))
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // restoreApp puts the system's copy of the app back when the owner's is
-// missing. The updater is made to bring the newest release afterwards.
-func restoreApp(source, target string, uid int) error {
-	if _, err := os.Stat(target); err == nil {
-		return nil
+// missing or has a deleted executable. The updater is made to bring the newest
+// release afterwards.
+func restoreApp(source, target string, uid int) (bool, error) {
+	if appIntact(source, target) {
+		return false, nil
 	}
 	if _, err := os.Stat(source); err != nil {
-		return fmt.Errorf("the kept app: %w", err)
+		return false, fmt.Errorf("the kept app: %w", err)
+	}
+	if err := os.RemoveAll(target); err != nil {
+		return false, fmt.Errorf("clear broken %s: %w", target, err)
 	}
 	if output, err := exec.Command("ditto", source, target).CombinedOutput(); err != nil {
-		return fmt.Errorf("put back %s: %v %s", target, err, output)
+		return false, fmt.Errorf("put back %s: %v %s", target, err, output)
 	}
 	if os.Getuid() == 0 && uid != 0 {
 		if output, err := exec.Command("chown", "-R", strconv.Itoa(uid)+":staff", target).CombinedOutput(); err != nil {
-			return fmt.Errorf("give back %s: %v %s", target, err, output)
+			return false, fmt.Errorf("give back %s: %v %s", target, err, output)
 		}
 	}
 	release := filepath.Join(filepath.Dir(filepath.Dir(target)), "Library/Application Support/Telemetry/.release")
@@ -146,7 +200,7 @@ func restoreApp(source, target string, uid int) error {
 		}
 	}
 	log.Printf("guard: put back %s", target)
-	return nil
+	return true, nil
 }
 
 // restoreJob puts the system's copy of the job file back when the owner's

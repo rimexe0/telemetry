@@ -21,22 +21,22 @@ job="$owner_home/Library/LaunchAgents/com.rime.telemetry.desktop.plist"
 label="com.rime.telemetry.watchdog"
 [[ -x "$app" && -f "$job" ]] || { echo "install the collector first (deploy/macos/install-desktop.sh)" >&2; exit 1; }
 
-install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools "/Library/Application Support/Telemetry" "/Library/Managed Preferences"
+install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools "/Library/Application Support/Telemetry" "/Library/Application Support/Telemetry/policies" "/Library/Managed Preferences"
 install -o root -g wheel -m 755 "$app" /Library/PrivilegedHelperTools/telemetry-watchdog
 # The app is put back from this copy if the owner's is gone.
+rm -rf "/Library/Application Support/Telemetry/Telemetry Desktop.app"
 ditto "$owner_home/Applications/Telemetry Desktop.app" "/Library/Application Support/Telemetry/Telemetry Desktop.app"
 chown -R root:wheel "/Library/Application Support/Telemetry/Telemetry Desktop.app"
 # The way out, kept where it can always be found.
 install -o root -g wheel -m 755 "$here/remove-watchdog.sh" "/Library/Application Support/Telemetry/remove-watchdog.sh"
 # The job file is put back from this copy if the owner's is deleted.
 install -o root -g wheel -m 644 "$job" "/Library/Application Support/Telemetry/com.rime.telemetry.desktop.plist"
-# Helium installs the browser extension by policy, so it cannot be removed in
-# chrome://extensions; the watchdog puts the policy back if it is changed.
+# Helium and the other Chromium browsers install the extension by policy so it
+# cannot be removed in chrome://extensions; the watchdog puts every kept policy
+# back if it is changed or deleted.
 install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Application Support/Telemetry/helium-policy.plist"
-install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Managed Preferences/net.imput.helium.plist"
-# The same policy for the other Chromium browsers, so the extension is there
-# whichever one is used. Only Helium's copy is guarded.
-for browser in com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge com.ardia.browser; do
+for browser in net.imput.helium com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge com.ardia.browser; do
+  install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Application Support/Telemetry/policies/$browser.plist"
   install -o root -g wheel -m 644 "$here/helium-policy.plist" "/Library/Managed Preferences/$browser.plist"
 done
 # LibreWolf and Firefox read enterprise policy from the managed preferences
@@ -60,6 +60,7 @@ if [[ -f "$xpi" ]]; then
     if /Library/PrivilegedHelperTools/telemetry-watchdog browser-policy -mac -xpi "$xpi" \
         -base "$found/Contents/Resources/distribution/policies.json" > "$policy" &&
         plutil -convert xml1 -o "$policy.plist" "$policy"; then
+      install -o root -g wheel -m 644 "$policy.plist" "/Library/Application Support/Telemetry/policies/$bundle.plist"
       install -o root -g wheel -m 644 "$policy.plist" "/Library/Managed Preferences/$bundle.plist"
     else
       echo "could not write the $name policy" >&2
