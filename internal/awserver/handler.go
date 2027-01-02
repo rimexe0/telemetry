@@ -100,6 +100,13 @@ type BrowserStatus struct {
 	NextBlockMode string     `json:"next_block_mode,omitempty"`
 	Posts         *PostsLeft `json:"posts,omitempty"`
 	FetchedAt     *time.Time `json:"decisions_fetched_at,omitempty"`
+	// What the extension needs to keep sites closed by itself for HoldMinutes
+	// after this collector stops answering: whether only single posts and
+	// videos open, and what stays open meanwhile.
+	SinglePages   bool     `json:"single_pages,omitempty"`
+	HoldMinutes   int      `json:"hold_minutes,omitempty"`
+	AllowedSites  []string `json:"allowed_sites,omitempty"`
+	OpenAddresses []string `json:"open_addresses,omitempty"`
 }
 
 // SiteDecision is what the browser extension needs to block a site.

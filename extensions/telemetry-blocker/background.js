@@ -1,6 +1,8 @@
 // Asks the local Telemetry collector whether a site is blocked right now and
 // tells each page's cover script. The collector follows the approved plan,
-// offline too. If it cannot be reached, nothing is blocked.
+// offline too. If it cannot be reached, nothing is blocked, except under a
+// settings lock that opens only after a wait: then what was closed stays
+// closed for that long (see hold).
 const COLLECTOR = "http://127.0.0.1:5600/api/telemetry/site?host=";
 const STATUS = "http://127.0.0.1:5600/api/telemetry/status";
 const EVENTS = "ws://127.0.0.1:5600/api/telemetry/events";
@@ -27,14 +29,62 @@ async function statusAddress() {
   return STATUS + "?incognito=" + (incognito ? "1" : "0");
 }
 
+// What the collector last said is closed, kept for its hold_minutes. Stopping
+// Telemetry would otherwise open everything at once, and a lock that asks for
+// a wait would be worth nothing (owner request 2027-01-02). After that time,
+// or once the collector says it holds nothing, it is gone. No page address is
+// kept here.
+const HELD = "held";
+async function hold(status) {
+  if (!status.connected || !(status.hold_minutes > 0)) {
+    await chrome.storage.local.remove(HELD);
+    return;
+  }
+  await chrome.storage.local.set({ [HELD]: {
+    until: Date.now() + status.hold_minutes * 60000, sites: status.blocking_sites || [], single: !!status.single_pages,
+    allowed: status.allowed_sites || [], open: status.open_addresses || [],
+  } });
+}
+
+const listed = (domains, host) => domains.some((domain) => host === domain || host.endsWith("." + domain));
+const bare = (host) => host.toLowerCase().replace(/^www\./, "");
+
+// The collector's own rule for a single post or video (pageTrim in trim.go).
+// Any other page of a closed site stays covered while it is away.
+function heldTrim(host, path) {
+  if (host === "youtube.com" && (path === "/watch" || path === "/playlist" || path.startsWith("/live/"))) return "youtube";
+  if (host === "reddit.com" && /^\/((r|u|user)\/[^/]+\/)?comments\/[^/]+/.test(path)) return "reddit";
+  return undefined;
+}
+const X_POST = /^\/(i\/web|i|[A-Za-z0-9_]{1,20})\/status\/[0-9]+(\/(photo|video)\/[0-9]+)?\/?$/;
+const SINGLE = /(^|\.)(x\.com|twitter\.com|reddit\.com)$|^(m\.)?youtube\.com$/;
+
+async function held(name, address) {
+  let kept = null;
+  try {
+    kept = (await chrome.storage.local.get(HELD))[HELD];
+  } catch {}
+  if (!kept || Date.now() >= kept.until) return null;
+  const host = bare(name);
+  const page = address ? new URL(address) : null;
+  const at = page ? bare(page.host) + page.pathname + page.search : host;
+  if (host === "localhost" || host === "127.0.0.1" || host === "accounts.youtube.com" || listed(kept.allowed.map(bare), host) || kept.open.some((open) => at.startsWith(open))) return null;
+  const single = kept.single && SINGLE.test(host);
+  if (!single && !listed(kept.sites.map(bare), host)) return null;
+  const path = page ? page.pathname : "";
+  const trim = heldTrim(host, path) || (single && /^(x|twitter)\.com$/.test(host) && X_POST.test(path) ? "x" : undefined);
+  const until = new Date(kept.until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return { host: name, blocked: true, trim, mode: "Telemetry isn't running", reason: `What was closed stays closed until ${until}, or until Telemetry runs again and opens it.` };
+}
+
 // The page address goes along so a single page of a closed site can stay
 // open, such as one music stream.
 async function decision(host, address) {
   try {
     const response = await fetch(COLLECTOR + encodeURIComponent(host) + "&url=" + encodeURIComponent(address || ""), { cache: "no-store" });
-    return response.ok ? await response.json() : null;
+    return response.ok ? await response.json() : await held(host, address);
   } catch {
-    return null;
+    return held(host, address);
   }
 }
 
@@ -62,15 +112,17 @@ async function call(path) {
   }
 }
 
-// Which of these posts a page may show; null without the collector.
+// Which of these posts a page may show; null, which limits nothing, without
+// the collector, unless it is held: then no new one shows.
+const noPosts = async (host) => ((await held(host, "")) ? { limited: true, shown: [], left: 0, per_day: 0 } : null);
 async function showPosts(host, ids) {
   try {
     const response = await fetch(POSTS, {
       method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ host, ids }),
     });
-    return response.ok ? await response.json() : null;
+    return response.ok ? await response.json() : await noPosts(host);
   } catch {
-    return null;
+    return noPosts(host);
   }
 }
 
@@ -160,6 +212,7 @@ async function badge() {
   try {
     const response = await fetch(await statusAddress(), { cache: "no-store" });
     const status = await response.json();
+    hold(status).catch(() => {});
     const blocking = status.connected && (status.block_all || status.blocking_sites.length > 0);
     chrome.action.setBadgeText({ text: blocking ? "ON" : "" });
     chrome.action.setBadgeBackgroundColor({ color: "#8a2b2b" });

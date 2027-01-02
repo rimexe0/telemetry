@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -31,6 +32,8 @@ func guard(arguments []string) error {
 	restore := flags.String("restore", "", "a copy of the job file to put back when -plist is missing")
 	policy := flags.String("policy", "", "the browser policy file the extension is installed by")
 	policySource := flags.String("policy-source", "", "the system's copy of the policy file, put back when -policy differs")
+	app := flags.String("app", "", "the collector's app")
+	appSource := flags.String("app-source", "", "the system's copy of the app, put back when -app is missing")
 	flags.Parse(arguments)
 	if runtime.GOOS != "darwin" {
 		return fmt.Errorf("guard runs on macOS only")
@@ -38,6 +41,13 @@ func guard(arguments []string) error {
 	// Every run: a changed or deleted policy lets the extension be removed.
 	if *policy != "" && *policySource != "" {
 		if err := restorePolicy(*policySource, *policy); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	}
+	// Deleting the app is no quicker way out than asking the settings lock to
+	// open (owner request 2027-01-02); remove-watchdog.sh is the way out.
+	if *app != "" && *appSource != "" {
+		if err := restoreApp(*appSource, *app, *uid); err != nil {
 			log.Printf("guard: %v", err)
 		}
 	}
@@ -107,6 +117,33 @@ func restorePolicy(source, target string) error {
 	}
 	if err := os.WriteFile(target, wanted, 0o644); err != nil {
 		return fmt.Errorf("put back %s: %w", target, err)
+	}
+	log.Printf("guard: put back %s", target)
+	return nil
+}
+
+// restoreApp puts the system's copy of the app back when the owner's is
+// missing. The updater is made to bring the newest release afterwards.
+func restoreApp(source, target string, uid int) error {
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(source); err != nil {
+		return fmt.Errorf("the kept app: %w", err)
+	}
+	if output, err := exec.Command("ditto", source, target).CombinedOutput(); err != nil {
+		return fmt.Errorf("put back %s: %v %s", target, err, output)
+	}
+	if os.Getuid() == 0 && uid != 0 {
+		if output, err := exec.Command("chown", "-R", strconv.Itoa(uid)+":staff", target).CombinedOutput(); err != nil {
+			return fmt.Errorf("give back %s: %v %s", target, err, output)
+		}
+	}
+	release := filepath.Join(filepath.Dir(filepath.Dir(target)), "Library/Application Support/Telemetry/.release")
+	if _, err := os.Stat(release); err == nil {
+		if err := os.WriteFile(release, []byte("put back\n"), 0o644); err != nil {
+			log.Printf("guard: %v", err)
+		}
 	}
 	log.Printf("guard: put back %s", target)
 	return nil

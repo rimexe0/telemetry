@@ -161,7 +161,8 @@ type MorningOutput struct {
 
 // PostLimitIO is how many social media posts a day the owner sees.
 type PostLimitIO struct {
-	PerDay int `json:"per_day" jsonschema:"posts a day on X and Reddit together, all computers together, 0 through 1000; 0 is no limit, and the sites follow the other rules"`
+	PerDay      int  `json:"per_day" jsonschema:"posts a day on X and Reddit together, all computers together, 0 through 1000; 0 is no limit, and the sites follow the other rules"`
+	SinglePages bool `json:"single_pages,omitempty" jsonschema:"close X, Reddit and YouTube but for a single post or video opened from elsewhere; per_day then counts nothing"`
 }
 
 type PostLimitOutput struct {
@@ -170,7 +171,7 @@ type PostLimitOutput struct {
 	NextFrom string       `json:"next_from,omitempty" jsonschema:"when the waiting limit starts"`
 }
 
-const postLimitNotes = "post_limit is how many social media posts the owner sees a day, X and Reddit and all computers together, counted in the browser; the day starts at 05:00. While it is on, those sites open during closed hours until the posts are seen; work, breaks and bedtime still close them, and apps on the phone stay closed. A higher limit, or none, waits until the next bedtime ends."
+const postLimitNotes = "post_limit is how many social media posts the owner sees a day, X and Reddit and all computers together, counted in the browser; the day starts at 05:00. While it is on, those sites open during closed hours until the posts are seen; work, breaks and bedtime still close them, and apps on the phone stay closed. A higher limit, or none, waits until the next bedtime ends. With single_pages no feed, search or profile of X, Reddit or YouTube opens at all, only one post with its comments or one video, as from a search engine; switching it off waits the same way."
 
 type BlockingScheduleInput struct{}
 

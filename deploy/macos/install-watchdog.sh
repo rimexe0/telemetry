@@ -23,6 +23,11 @@ label="com.rime.telemetry.watchdog"
 
 install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools "/Library/Application Support/Telemetry" "/Library/Managed Preferences"
 install -o root -g wheel -m 755 "$app" /Library/PrivilegedHelperTools/telemetry-watchdog
+# The app is put back from this copy if the owner's is gone.
+ditto "$owner_home/Applications/Telemetry Desktop.app" "/Library/Application Support/Telemetry/Telemetry Desktop.app"
+chown -R root:wheel "/Library/Application Support/Telemetry/Telemetry Desktop.app"
+# The way out, kept where it can always be found.
+install -o root -g wheel -m 755 "$here/remove-watchdog.sh" "/Library/Application Support/Telemetry/remove-watchdog.sh"
 # The job file is put back from this copy if the owner's is deleted.
 install -o root -g wheel -m 644 "$job" "/Library/Application Support/Telemetry/com.rime.telemetry.desktop.plist"
 # Helium installs the browser extension by policy, so it cannot be removed in
@@ -72,3 +77,4 @@ launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
 sleep 2
 tail -3 /Library/Logs/telemetry-watchdog.log 2>/dev/null || true
 echo "watchdog installed; it checks the collector every minute"
+echo "To remove it: sudo zsh '/Library/Application Support/Telemetry/remove-watchdog.sh' (ask once, run it again a day later)"

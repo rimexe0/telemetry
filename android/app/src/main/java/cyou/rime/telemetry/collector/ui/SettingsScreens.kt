@@ -424,14 +424,18 @@ private fun SecurityPage(data: SettingsData, now: Instant, zone: ZoneId) {
             lock == null -> Column(Modifier.padding(16.dp)) { if (waiting(data.lock)) PlaceholderLines(2) else Small("Wait an hour first: unknown, never saved on this phone.") }
             lock.enabled && lock.waitMinutes == 0 -> Small("The settings lock is on and opens only with the PIN, which is stronger than waiting an hour.", Modifier.padding(16.dp))
             else -> {
-                SwitchRow("Wait an hour before changes", lock.waitMinutes > 0 && lock.enabled,
-                    detail = "To let a distraction in, you ask first and the rules open an hour later. Switching things off here waits too." +
+                val wait = SettingsRules.budgetMinutes((if (lock.waitMinutes > 0) lock.waitMinutes else 60).toDouble())
+                SwitchRow("Wait before changes", lock.waitMinutes > 0 && lock.enabled,
+                    detail = "To let a distraction in, you ask first and the rules open $wait later. Switching things off here waits too." +
                         if (lock.windows.isEmpty()) "" else " Only at ${SettingsRules.formatWindows(lock.windows)}.") { on ->
                     refused = null
                     if (on) data.saveLock(lock.withWait(60)) else if (locked) refused = "wait" else data.saveLock(lock.withWait(0))
                 }
                 if (refused == "wait") SecurityNote(LOCKED_NOTE, strong = true)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (lock.enabled || data.waiting.any { it.kind == SettingsChange.LOCK } || SettingsChange.LOCK in data.notices) 10.dp else 0.dp)) {
+                    if (lock.enabled && lock.waitMinutes in 1 until 24 * 60) {
+                        ActWord("Wait a whole day instead", enabled = !data.busy) { data.saveLock(lock.withWait(24 * 60)) }
+                    }
                     if (locked) AskToOpen(data, lock, zone) else if (lock.enabled) openLine(lock, zone)?.let { Small(it) }
                     ChangeState(data, SettingsChange.LOCK, zone)
                 }
@@ -490,10 +494,12 @@ private fun NeedIt(context: Context, now: Instant, zone: ZoneId, openUntil: Inst
         return
     }
     val saved = remember(now) { NowCache.read(context)?.json }
-    if (saved == null || BlockingSetup.decision(context)?.active != true) return
+    val decision = BlockingSetup.decision(context)
+    if (saved == null || decision?.active != true) return
     PanelCard("Something you need is blocked?") {
         // With the budget or earned distractions on, the app's own screen is the way, as before.
         if (Earn.enabled(saved) || NowCache.budget(context)?.enabled == true) Small("Open the app: its screen shows how to open it. If it's gray, switch off the graying above first.", Modifier.padding(top = 6.dp))
+        else if (decision.holdMinutes > 0) Small("Ask the settings lock to open, above. Calls, messages and everything that isn't a distraction stay open meanwhile.", Modifier.padding(top = 6.dp))
         else {
             Small("Opens it without uninstalling anything.", Modifier.padding(top = 6.dp, bottom = 6.dp))
             BigButton("Open everything for ${Emergency.LENGTH.toMinutes()} minutes", filled = false, onClick = onOpen)

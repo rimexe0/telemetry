@@ -21,6 +21,10 @@
     <string>/Library/Managed Preferences/net.imput.helium.plist</string>
     <string>-policy-source</string>
     <string>/Library/Application Support/Telemetry/helium-policy.plist</string>
+    <string>-app</string>
+    <string>__HOME__/Applications/Telemetry Desktop.app</string>
+    <string>-app-source</string>
+    <string>/Library/Application Support/Telemetry/Telemetry Desktop.app</string>
   </array>
   <key>StartInterval</key>
   <integer>60</integer>

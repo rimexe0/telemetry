@@ -29,11 +29,15 @@ func TrimmedPage(decision policy.Decision, host, address string) string {
 	if decision.BlockAll || !trimModes[decision.Mode] {
 		return ""
 	}
-	return pageTrim(host, address)
+	return pageTrim(host, address, decision.SinglePages)
 }
 
-// pageTrim is the trim that fits a page, whatever the decision.
-func pageTrim(host, address string) string {
+// xPost matches a single X post, with one of its pictures or its video open.
+var xPost = regexp.MustCompile(`^/(i/web|i|[A-Za-z0-9_]{1,20})/status/[0-9]+(/(photo|video)/[0-9]+)?/?$`)
+
+// pageTrim is the trim that fits a page, whatever the decision. With single
+// pages only, a page that lists posts or videos has none, a search included.
+func pageTrim(host, address string, single bool) string {
 	parsed, err := url.Parse(address)
 	if err != nil || !strings.EqualFold(parsed.Hostname(), host) {
 		return ""
@@ -43,15 +47,47 @@ func pageTrim(host, address string) string {
 	case "youtube.com":
 		// The home page shows only the search bar; search results and
 		// videos show without suggestions.
-		if path == "" || path == "/" || path == "/results" || path == "/watch" || path == "/playlist" || strings.HasPrefix(path, "/live/") {
+		if path == "/watch" || path == "/playlist" || strings.HasPrefix(path, "/live/") {
+			return "youtube"
+		}
+		if !single && (path == "" || path == "/" || path == "/results") {
 			return "youtube"
 		}
 	case "reddit.com":
 		if redditPost.MatchString(path) {
 			return "reddit"
 		}
+	case "x.com", "twitter.com":
+		// Only the post itself shows, without the replies and suggestions.
+		if single && xPost.MatchString(path) {
+			return "x"
+		}
 	}
 	return ""
+}
+
+// singlePage reports whether single pages only decides about a page, and the
+// trim a single post or video shows with; any other page of the site has
+// none and stays covered. Something opened on purpose, by an opening or a
+// door, is left alone; so is what the owner keeps open.
+func (b *Blocker) singlePage(decision policy.Decision, host, address string) (trim string, decides bool) {
+	if !decision.SinglePages || !policy.SinglePageSite(host) || domainListed(decision.AlwaysAllowed.Domains, host) || policy.AddressOpen(decision.OpenAddresses, address) {
+		return "", false
+	}
+	if BlocksSite(decision, host) {
+		// Bedtime and the other locks close the whole site, for their own reason.
+		if decision.BlockAll || !trimModes[decision.Mode] {
+			return "", false
+		}
+		return pageTrim(host, address, true), true
+	}
+	b.mu.Lock()
+	opened := decision.Mode != policy.ModeLeisure && domainListed(b.distractions, host)
+	b.mu.Unlock()
+	if opened {
+		return "", false
+	}
+	return pageTrim(host, address, true), true
 }
 
 // VideoInstead is the address of the same video on the trimmed video page,

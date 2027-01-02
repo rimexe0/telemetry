@@ -999,7 +999,7 @@ export type LockResponse = {
 };
 
 /** Social media posts a day, X and Reddit together; 0 is no limit. */
-export type PostLimit = { per_day: number };
+export type PostLimit = { per_day: number; single_pages?: boolean };
 
 export async function getLock(): Promise<LockResponse> {
   return request<LockResponse>('/v1/lock');

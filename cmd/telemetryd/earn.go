@@ -55,10 +55,11 @@ func runEarn(ctx context.Context, server *httpapi.Server) {
 const labelCheckMinutes = 5
 
 // runLabelCheck asks the judge once a day which of the day before's
-// unlabelled apps and sites are distractions and labels them so (owner
-// decision 2026-11-29: the agent may add distraction labels by itself;
-// taking one off still needs the owner's yes). Each run is one logged,
-// revertible label change.
+// unlabelled apps and sites are distractions and proposes them. Nothing closes
+// before the owner's yes (owner decision 2027-01-02, which replaces the one of
+// 2026-11-29: the check had closed their music player, their browser, their
+// own site and the one game they play). What they turned down, or have not
+// answered yet, is not proposed again.
 func runLabelCheck(ctx context.Context, database *store.Postgres, command []string) {
 	if len(command) == 0 {
 		return
@@ -100,6 +101,21 @@ func checkLabels(ctx context.Context, database *store.Postgres, command []string
 			return nil
 		}
 	}
+	proposals, err := database.ListLabelProposals(ctx, "", 200)
+	if err != nil {
+		return err
+	}
+	answered := map[string]bool{}
+	for _, proposal := range proposals {
+		if strings.HasPrefix(proposal.Reason, reason) {
+			return nil
+		}
+		if proposal.Status == "pending" || proposal.Status == "rejected" {
+			for _, change := range proposal.Changes {
+				answered[change.Kind+":"+strings.ToLower(change.Match)] = true
+			}
+		}
+	}
 	from, to := budget.DayStart(config, day), budget.DayEnd(config, day)
 	records, _, err := database.ActivityRecords(ctx, from, to)
 	if err != nil {
@@ -124,6 +140,9 @@ func checkLabels(ctx context.Context, database *store.Postgres, command []string
 			continue
 		}
 		key := kind + ":" + strings.ToLower(match)
+		if answered[key] {
+			continue
+		}
 		if totals[key] == nil {
 			totals[key] = &labelCandidate{Kind: kind, Match: match, Name: names[match]}
 		}
@@ -150,7 +169,7 @@ func checkLabels(ctx context.Context, database *store.Postgres, command []string
 	if len(picked) == 0 {
 		return nil
 	}
-	_, err = database.ApplyLabelChanges(ctx, picked, reason)
+	_, err = database.CreateLabelProposal(ctx, picked, reason)
 	return err
 }
 

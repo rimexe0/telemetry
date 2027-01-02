@@ -215,3 +215,20 @@ check("a lifted block takes the limiter away", !w.covered && w.limiter.stopped &
 w = social({ trim: (url) => (url.includes("/comments/") ? "reddit" : "posts") });
 w.location.href = "https://www.reddit.com/r/a/comments/1/b/"; w.tick();
 check("opening a single Reddit post swaps to its own trim", !w.covered && w.limiter.stopped && w.css !== "posts css" && w.styled);
+
+// A single X post: only the post in the address shows.
+w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: (url) => (/status/.test(url) ? "x" : undefined), pathname: "/someone/status/123", posts: true, postsLeft: () => 0 });
+let shownPosts;
+w.limiter.claim(["123", "456"], (reply) => (shownPosts = reply));
+check("a single X post is open and only it shows", !w.covered && w.styled && shownPosts.limited && shownPosts.shown.join() === "123");
+check("X's side column is hidden", w.css.includes("sidebarColumn"));
+w.location.href = "https://x.com/other/status/456"; w.location.pathname = "/other/status/456"; w.tick();
+w.limiter.claim(["123", "456"], (reply) => (shownPosts = reply));
+check("another post opened from it takes its place", !w.covered && w.limiter.refreshed === 1 && shownPosts.shown.join() === "456");
+w.location.href = "https://x.com/home"; w.location.pathname = "/home"; w.tick();
+check("the home feed opened from it is covered", w.covered && !w.styled && w.limiter.stopped);
+w.location.href = "https://x.com/someone/status/123"; w.location.pathname = "/someone/status/123"; w.tick();
+w.changedPage = "a post outside a known one"; w.tick(5);
+check("a post page X has changed is covered", w.covered && w.messages.some((m) => m.type === "trim-failed"));
+w = world({ readyState: "complete", visibility: "visible", blocked: true, trim: "x", pathname: "/someone/status/123" });
+check("without posts.js the page is covered", w.covered && !w.styled);

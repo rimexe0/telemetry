@@ -536,8 +536,16 @@ public struct LockReply: Codable, Equatable {
     /// Social media posts a day, X and Reddit together; 0 is no limit.
     public struct PostLimit: Codable, Equatable {
         public var perDay: Int
-        public init(perDay: Int) { self.perDay = perDay }
-        enum CodingKeys: String, CodingKey { case perDay = "per_day" }
+        /// Only single posts and videos of X, Reddit and YouTube open; missing from an older server.
+        public var singlePages: Bool?
+        public init(perDay: Int, singlePages: Bool? = nil) {
+            self.perDay = perDay
+            self.singlePages = singlePages
+        }
+        enum CodingKeys: String, CodingKey {
+            case perDay = "per_day"
+            case singlePages = "single_pages"
+        }
     }
     public var bedtime: Bedtime
     public var bedtimeNextFrom: String?

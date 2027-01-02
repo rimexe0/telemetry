@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -70,5 +71,43 @@ func TestRestorePolicyPutsBackAChangedFile(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(policy); string(data) != "forcelist" {
 		t.Fatalf("policy not put back: %q", data)
+	}
+}
+
+func TestADeletedAppIsPutBack(t *testing.T) {
+	if _, err := exec.LookPath("ditto"); err != nil {
+		t.Skip("macOS only")
+	}
+	home := t.TempDir()
+	kept := filepath.Join(home, "kept", "Telemetry Desktop.app")
+	app := filepath.Join(home, "Applications", "Telemetry Desktop.app")
+	release := filepath.Join(home, "Library/Application Support/Telemetry/.release")
+	for file, text := range map[string]string{filepath.Join(kept, "Contents/MacOS/telemetry-desktop"): "program", release: "r106\n"} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := restoreApp(kept, app, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(app, "Contents/MacOS/telemetry-desktop")); err != nil || string(got) != "program" {
+		t.Fatalf("the app was not put back: %v", err)
+	}
+	if got, _ := os.ReadFile(release); string(got) == "r106\n" {
+		t.Fatal("the updater would keep the put back, older copy")
+	}
+	// An app that is there, such as a newer one, is left alone.
+	program := filepath.Join(app, "Contents/MacOS/telemetry-desktop")
+	if err := os.WriteFile(program, []byte("newer"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreApp(kept, app, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(program); string(got) != "newer" {
+		t.Fatal("a newer app was replaced")
 	}
 }

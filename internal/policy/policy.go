@@ -282,9 +282,15 @@ type Decision struct {
 	// OpenAddresses are pages that stay open although their site is blocked.
 	OpenAddresses []string `json:"open_addresses,omitempty"`
 	// Posts is how many social media posts the day has, while a limit is on.
-	Posts    *DayPosts `json:"posts,omitempty"`
-	Basis    []string  `json:"basis"`
-	Warnings []string  `json:"warnings,omitempty"`
+	Posts *DayPosts `json:"posts,omitempty"`
+	// SinglePages leaves only single posts and videos of X, Reddit and
+	// YouTube open; see PostLimit.
+	SinglePages bool `json:"single_pages,omitempty"`
+	// HoldMinutes is how long a device that no longer hears from Telemetry
+	// keeps what is closed closed; see withHold.
+	HoldMinutes int      `json:"hold_minutes,omitempty"`
+	Basis       []string `json:"basis"`
+	Warnings    []string `json:"warnings,omitempty"`
 }
 
 var clockPattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -445,7 +451,7 @@ func (f Facts) Validate() error {
 // Evaluate returns the decision at one instant: the decision the plan and
 // the schedule give, with the owner's current openings lifted from it.
 func Evaluate(config Config, version int64, facts Facts, at time.Time) Decision {
-	return withPostLimit(config, withGrayscale(config, withExtension(config, evaluateOpened(config, version, facts, at), at), at), at)
+	return withHold(config, withPostLimit(config, withGrayscale(config, withExtension(config, evaluateOpened(config, version, facts, at), at), at), at), at)
 }
 
 // ObserveOnly is basic mode, applied where decisions are sent to devices.
@@ -463,7 +469,7 @@ func ObserveOnly(config Config, decision Decision) Decision {
 	decision.BlockedGroups = []string{}
 	decision.Blocked = emptyTargets()
 	decision.OpenAddresses = nil
-	decision.Posts = nil
+	decision.Posts, decision.SinglePages, decision.HoldMinutes = nil, false, 0
 	if !decision.Rest {
 		// The rules' own reason says what is closed; here nothing is.
 		decision.Reason = "Basic mode: tracking only. Nothing is blocked."

@@ -99,6 +99,8 @@ type Blocker struct {
 	targets  taskTargets
 	// posts are the social media posts shown today.
 	posts postCount
+	// clock tells the time by the server, whatever this computer's clock says.
+	clock serverClock
 }
 
 const (
@@ -188,16 +190,17 @@ func (b *Blocker) Run(ctx context.Context, host Host) error {
 			b.sendPosts(ctx, host, time.Now())
 			b.refresh(ctx, host)
 		case <-sample.C:
-			b.tellDecisionChange(time.Now())
-			b.grayscale(ctx, host, time.Now())
-			if b.lockScreen(ctx, host, platform, time.Now()) {
+			now := b.now()
+			b.tellDecisionChange(now)
+			b.grayscale(ctx, host, now)
+			if b.lockScreen(ctx, host, platform, now) {
 				continue
 			}
 			window, ok, err := platform.ActiveWindow()
 			if err != nil || !ok {
 				continue
 			}
-			b.enforce(ctx, host, window, time.Now())
+			b.enforce(ctx, host, window, b.now())
 		}
 	}
 }
@@ -208,7 +211,7 @@ func (b *Blocker) Run(ctx context.Context, host Host) error {
 func (b *Blocker) tellDecisionChange(now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	key, _ := json.Marshal(DecisionAt(b.timeline, now))
+	key, _ := json.Marshal(b.decisionAt(now))
 	if string(key) == b.decisionKey {
 		return
 	}
@@ -237,7 +240,7 @@ func (b *Blocker) changes() *changes.Feed {
 // decision asks for a locked screen, when apps are left alone.
 func (b *Blocker) lockScreen(ctx context.Context, host Host, platform desktop.Platform, now time.Time) bool {
 	b.mu.Lock()
-	decision := DecisionAt(b.timeline, now)
+	decision := b.decisionAt(now)
 	b.mu.Unlock()
 	if decision == nil || !decision.LockScreen {
 		return false
@@ -369,6 +372,7 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 		Fingerprint string           `json:"fingerprint"`
 		Budget      json.RawMessage  `json:"budget"`
 		PostsSeen   *postsElsewhere  `json:"posts_seen"`
+		GeneratedAt time.Time        `json:"generated_at"`
 	}
 	if err := json.Unmarshal(body, &now); err != nil {
 		return fmt.Errorf("decisions: %w", err)
@@ -388,13 +392,14 @@ func (b *Blocker) load(body []byte, fetchedAt time.Time) error {
 	}
 	if !fetchedAt.IsZero() {
 		b.fetchedAt = fetchedAt
+		b.clock.set(now.GeneratedAt)
 	}
 	return nil
 }
 
 func (b *Blocker) enforce(ctx context.Context, host Host, window desktop.Window, now time.Time) {
 	b.mu.Lock()
-	decision := DecisionAt(b.timeline, now)
+	decision := b.decisionAt(now)
 	front := window.App
 	if _, browser := extensionBrowsers[window.BundleID]; (browser || otherBrowsers[window.BundleID] != "") && b.lastSite != "" {
 		front = b.lastSite
@@ -447,6 +452,10 @@ func (b *Blocker) alwaysOpen(host string) bool {
 	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
 		return true
 	}
+	// Signing in to Google passes through this page, whatever YouTube is.
+	if host == "accounts.youtube.com" {
+		return true
+	}
 	if b.Credentials != nil {
 		if parsed, err := url.Parse(b.Credentials.BaseURL); err == nil && strings.EqualFold(parsed.Hostname(), host) {
 			return true
@@ -463,11 +472,20 @@ func (b *Blocker) alwaysOpen(host string) bool {
 // open distraction is named, so the extension can show its counter.
 func (b *Blocker) SiteDecision(host, address string) awserver.SiteDecision {
 	b.mu.Lock()
-	decision := DecisionAt(b.timeline, time.Now())
+	decision := b.decisionAt(b.now())
 	b.lastSite = host
 	b.mu.Unlock()
 	result := awserver.SiteDecision{Host: host}
 	if decision == nil || b.alwaysOpen(host) {
+		return result
+	}
+	if trim, ok := b.singlePage(*decision, host, address); ok {
+		result.Blocked, result.Mode, result.Trim = true, ModeLabel(decision.Mode), trim
+		result.Reason = "Only a single post or video opens here, from a link or a search engine."
+		if trim == "" {
+			result.Instead = VideoInstead(*decision, host, address)
+		}
+		b.recordSite(host, trim, *decision)
 		return result
 	}
 	if posts, ok := b.sitePosts(*decision, host, address); ok {
@@ -564,7 +582,7 @@ func (b *Blocker) TrimFailed(site, address, what string) {
 // BrowserStatus describes the decision in force for the extension's popup,
 // and when distractions are next blocked.
 func (b *Blocker) BrowserStatus() awserver.BrowserStatus {
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	status := awserver.BrowserStatus{BlockingSites: []string{}}
@@ -572,13 +590,15 @@ func (b *Blocker) BrowserStatus() awserver.BrowserStatus {
 		fetched := b.fetchedAt.UTC()
 		status.FetchedAt = &fetched
 	}
-	decision := DecisionAt(b.timeline, now)
+	decision := b.decisionAt(now)
 	if decision == nil {
 		return status
 	}
 	status.Connected = true
 	status.Mode, status.Reason, status.BlockAll = ModeLabel(decision.Mode), decision.Reason, decision.BlockAll
 	status.BlockingSites = append(status.BlockingSites, decision.Blocked.Domains...)
+	status.SinglePages, status.HoldMinutes = decision.SinglePages, decision.HoldMinutes
+	status.AllowedSites, status.OpenAddresses = decision.AlwaysAllowed.Domains, decision.OpenAddresses
 	if decision.Posts != nil {
 		status.Posts = &awserver.PostsLeft{PerDay: decision.Posts.PerDay, Left: b.postsLeft(*decision.Posts)}
 	}
@@ -624,6 +644,20 @@ func DecisionAt(timeline []policy.Segment, now time.Time) *policy.Decision {
 	}
 	if len(timeline) > 0 && now.Before(timeline[0].From) && !now.Before(timeline[0].From.Add(-clockTolerance)) {
 		return &timeline[0].Decision
+	}
+	return nil
+}
+
+// decisionAt is DecisionAt, and after the last answer's end, when the server
+// has not been reached for days, the last decision for as long as it asks to
+// be held. The caller holds b.mu.
+func (b *Blocker) decisionAt(now time.Time) *policy.Decision {
+	if decision := DecisionAt(b.timeline, now); decision != nil || len(b.timeline) == 0 {
+		return decision
+	}
+	last := &b.timeline[len(b.timeline)-1]
+	if !now.Before(last.To) && now.Before(last.To.Add(time.Duration(last.Decision.HoldMinutes)*time.Minute)) {
+		return &last.Decision
 	}
 	return nil
 }

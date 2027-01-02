@@ -369,26 +369,30 @@ struct PostLimitSettings: View {
     @ObservedObject var store: DataStore
     let limit: LockReply.PostLimit
     @State private var perDay = 0
+    @State private var singlePages = false
 
     var body: some View {
         Section {
             LabeledContent("X and Reddit together") {
                 TextField("", value: $perDay, format: .number).multilineTextAlignment(.trailing).frame(width: 56)
             }
+            .disabled(singlePages)
+            Toggle("Only single posts and videos, no feeds", isOn: $singlePages)
             HStack {
                 if let from = store.lock?.postLimitNextFrom.flatMap(JSON.parseDate), from > Date() {
                     Text("A looser change waits until \(from.formatted(date: .abbreviated, time: .shortened)).").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Save") { store.savePostLimit(.init(perDay: min(max(perDay, 0), 1000))) }.disabled(perDay == limit.perDay)
+                Button("Save") { store.savePostLimit(.init(perDay: min(max(perDay, 0), 1000), singlePages: singlePages)) }
+                    .disabled(perDay == limit.perDay && singlePages == (limit.singlePages ?? false))
             }
         } header: {
             Text("Posts a day")
         } footer: {
             Text("0 is no limit. Work, breaks and bedtime still close both.")
         }
-        .onAppear { perDay = limit.perDay }
-        .onChange(of: limit) { _, next in perDay = next.perDay }
+        .onAppear { (perDay, singlePages) = (limit.perDay, limit.singlePages ?? false) }
+        .onChange(of: limit) { _, next in (perDay, singlePages) = (next.perDay, next.singlePages ?? false) }
     }
 }
 

@@ -26,6 +26,18 @@ import (
 // without reaching the server. Past it, a device stops blocking.
 const deviceTimeline = 48 * time.Hour
 
+// heldTimeline is that under a settings lock that opens only after a wait:
+// two days without the server would otherwise open everything (owner request
+// 2027-01-02).
+const heldTimeline = 7 * 24 * time.Hour
+
+func timelineLength(config policy.Config, now time.Time) time.Duration {
+	if lock := config.SettingsLockAt(now); lock.Enabled && lock.WaitMinutes > 0 {
+		return heldTimeline
+	}
+	return deviceTimeline
+}
+
 // trackingWindow is how far back the current-task reading looks. It covers a
 // working day, so an agent that stopped hours ago still counts as waiting.
 const trackingWindow = 12 * time.Hour
@@ -119,7 +131,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 			log.Printf("%s now took %dms: %s", who, total.Milliseconds(), strings.Join(marks, " "))
 		}
 	}()
-	config, version, facts, err := s.policyInputs(ctx, now, now.Add(deviceTimeline))
+	config, version, facts, err := s.policyInputs(ctx, now, now.Add(heldTimeline))
 	step("policy")
 	if err != nil {
 		return nil, err
@@ -203,7 +215,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	decision := policy.ObserveOnly(config, policy.Evaluate(config, version, facts, now))
 	// Start in the past so a device whose clock runs slightly behind still
 	// finds a segment covering its own "now".
-	timeline := policy.ObserveTimeline(config, policy.Timeline(config, version, facts, now.Add(-10*time.Minute), now.Add(deviceTimeline)))
+	timeline := policy.ObserveTimeline(config, policy.Timeline(config, version, facts, now.Add(-10*time.Minute), now.Add(timelineLength(config, now))))
 	step("timeline")
 	budgetResult, err := s.budgetNow(ctx, config, version, now)
 	if err != nil {
@@ -234,7 +246,7 @@ func (s *Server) deviceNowBody(ctx context.Context, places bool) (map[string]any
 	if facts.Door != nil || facts.Budget != nil {
 		steady := steadyFacts(facts, now)
 		printDecision = policy.ObserveOnly(config, policy.Evaluate(config, version, steady, now))
-		printTimeline = policy.ObserveTimeline(config, policy.Timeline(config, version, steady, now.Add(-10*time.Minute), now.Add(deviceTimeline)))
+		printTimeline = policy.ObserveTimeline(config, policy.Timeline(config, version, steady, now.Add(-10*time.Minute), now.Add(timelineLength(config, now))))
 	}
 	body := map[string]any{
 		"fingerprint":  nowFingerprint(printDecision, printTimeline, task, facts.PlanExists, openFollowUps, budgetPrint(budgetResult.State), earnPart),
