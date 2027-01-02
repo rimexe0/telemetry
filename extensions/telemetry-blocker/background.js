@@ -52,7 +52,7 @@ const bare = (host) => host.toLowerCase().replace(/^www\./, "");
 // The collector's own rule for a single post or video (pageTrim in trim.go).
 // Any other page of a closed site stays covered while it is away.
 function heldTrim(host, path) {
-  if (host === "youtube.com" && (path === "/watch" || path === "/playlist" || path.startsWith("/live/"))) return "youtube";
+  if (host === "youtube.com" && (path === "" || path === "/" || path === "/results" || path === "/watch" || path === "/playlist" || path.startsWith("/live/"))) return "youtube";
   if (host === "reddit.com" && /^\/((r|u|user)\/[^/]+\/)?comments\/[^/]+/.test(path)) return "reddit";
   return undefined;
 }

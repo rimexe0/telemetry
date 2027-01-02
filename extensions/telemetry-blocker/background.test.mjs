@@ -93,8 +93,8 @@ w.down = true;
 for (const [address, trim] of [["https://nhentai.net/g/1/", undefined], ["https://x.com/home", undefined], ["https://x.com/search?q=a", undefined],
   ["https://x.com/someone", undefined], ["https://x.com/someone/status/123", "x"], ["https://x.com/someone/status/123/photo/1", "x"],
   ["https://x.com/someone/status/123/likes", undefined], ["https://www.reddit.com/", undefined], ["https://www.reddit.com/r/learnart/", undefined],
-  ["https://www.reddit.com/r/learnart/comments/1abc/x/", "reddit"], ["https://www.youtube.com/", undefined],
-  ["https://www.youtube.com/results?search_query=a", undefined], ["https://www.youtube.com/shorts/abc", undefined], ["https://www.youtube.com/watch?v=abc", "youtube"]]) {
+  ["https://www.reddit.com/r/learnart/comments/1abc/x/", "reddit"], ["https://www.youtube.com/", "youtube"],
+  ["https://www.youtube.com/results?search_query=a", "youtube"], ["https://www.youtube.com/shorts/abc", undefined], ["https://www.youtube.com/watch?v=abc", "youtube"]]) {
   const got = await ask(w, address);
   check(`stopping Telemetry keeps ${address} ${trim ? "as a single page" : "closed"}`, got && got.blocked && got.trim === trim);
 }
