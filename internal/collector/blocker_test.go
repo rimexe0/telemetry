@@ -278,6 +278,12 @@ func TestBrowserWithoutAWorkingExtensionIsHiddenWhileSitesAreBlocked(t *testing.
 	if !blocker.hideBrowser(ctx, host, safari, decision, start.Add(61*time.Second)) {
 		t.Fatal("Safari was not hidden")
 	}
+	// Ardia is a Chromium browser and is hidden until its extension checks in.
+	ardia := desktop.Window{App: "Ardia", BundleID: "com.ardia.browser", Title: "Home / X", PID: 43}
+	blocker.hideBrowser(ctx, host, ardia, decision, start)
+	if !blocker.hideBrowser(ctx, host, ardia, decision, start.Add(61*time.Second)) {
+		t.Fatal("Ardia without the extension was not hidden")
+	}
 	// Nothing is asked when sites are not blocked, or for other apps.
 	free := policy.Decision{Mode: policy.ModeLeisure}
 	if blocker.hideBrowser(ctx, host, helium, free, start.Add(time.Hour)) {

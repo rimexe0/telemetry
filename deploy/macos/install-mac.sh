@@ -27,7 +27,8 @@ external_extension() {
   # browser may not be writable (macOS protects other apps' data), and a
   # browser that cannot be written to must not stop the install.
   local -A browsers=(net.imput.helium Helium Google/Chrome "Google Chrome" Chromium Chromium
-    BraveSoftware/Brave-Browser "Brave Browser" "Microsoft Edge" "Microsoft Edge")
+    BraveSoftware/Brave-Browser "Brave Browser" "Microsoft Edge" "Microsoft Edge"
+    com.ardia.browser/Chromium Ardia)
   for dir in ${(k)browsers}; do
     [[ -d "/Applications/${browsers[$dir]}.app" || -d "$HOME/Applications/${browsers[$dir]}.app" ]] || continue
     [[ -d "$HOME/Library/Application Support/$dir" ]] || continue
