@@ -17,6 +17,7 @@
   let bedtime: Bedtime = { enabled: false, start: '', end: '' };
   let extension: ExtensionRule = { enabled: false, quiet_seconds: 60 };
   let postsPerDay = 0;
+  let singlePages = false;
   let currentPin = '';
   let newPin = '';
   let enteredPin = '';
@@ -38,6 +39,7 @@
       bedtime = { ...data.bedtime };
       extension = { enabled: data.extension?.enabled ?? false, quiet_seconds: data.extension?.quiet_seconds || 60 };
       postsPerDay = data.post_limit?.per_day ?? 0;
+      singlePages = data.post_limit?.single_pages ?? false;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Unable to load the lock.';
     }
@@ -86,7 +88,7 @@
   };
   const saveBedtime = () => guardedSave({ bedtime }, 'bedtime');
   const saveExtension = () => guardedSave({ extension }, 'extension');
-  const savePosts = () => guardedSave({ post_limit: { per_day: postsPerDay ?? 0 } }, 'post_limit');
+  const savePosts = () => guardedSave({ post_limit: { per_day: postsPerDay ?? 0, single_pages: singlePages } }, 'post_limit');
   const savePin = () => act(async () => {
     await setPin(currentPin, newPin);
     currentPin = newPin = '';
@@ -157,10 +159,11 @@
   </form>
   {:else if part === 'posts'}
   <h3 id="posts-heading">Posts a day</h3>
-  <p class="muted small">{data?.post_limit?.per_day ? `${data.post_limit.per_day} a day on X and Reddit together, then both close until morning.` : 'No limit.'} Work, breaks and bedtime still close them.</p>
-  {#if data?.post_limit_next}<p class="muted small">From {waitStart(data.post_limit_next_from)}: {data.post_limit_next.per_day || 'no limit'}.</p>{/if}
+  <p class="muted small">{data?.post_limit?.single_pages ? 'X, Reddit and YouTube are closed, but for a single post or video opened from elsewhere, such as a search engine.' : data?.post_limit?.per_day ? `${data.post_limit.per_day} a day on X and Reddit together, then both close until morning.` : 'No limit.'} Work, breaks and bedtime still close them.</p>
+  {#if data?.post_limit_next}<p class="muted small">From {waitStart(data.post_limit_next_from)}: {data.post_limit_next.single_pages ? 'single posts and videos only' : data.post_limit_next.per_day || 'no limit'}.</p>{/if}
   <form class="row" on:submit|preventDefault={savePosts}>
-    <label>Posts <input type="number" min="0" max="1000" bind:value={postsPerDay} /></label>
+    <label>Posts <input type="number" min="0" max="1000" bind:value={postsPerDay} disabled={singlePages} /></label>
+    <label><input type="checkbox" bind:checked={singlePages} /> Only single posts and videos, no feeds</label>
     <button disabled={busy}>Save</button>
     <span class="muted small">0 is no limit.</span>
   </form>

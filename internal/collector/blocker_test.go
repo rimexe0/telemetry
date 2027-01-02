@@ -380,20 +380,19 @@ func TestLibreWolfIsCoveredByItsExtension(t *testing.T) {
 		t.Fatal("the Library window was hidden")
 	}
 
-	// Firefox itself cannot install an unsigned package, so it is hidden as
-	// a browser without the extension, saying why.
+	// Firefox itself cannot install an unsigned package, so it is left alone
+	// until there is a signed one (owner 2027-01-02).
 	firefox := desktop.Window{App: "Firefox", BundleID: "org.mozilla.firefox", Title: "Apple", PID: 51}
 	blocker.hideBrowser(ctx, host, firefox, decision, start)
 	before := len(opened)
-	if !blocker.hideBrowser(ctx, host, firefox, decision, start.Add(61*time.Second)) || !strings.Contains(reasons[len(reasons)-1], "signed") || len(opened) != before {
-		t.Fatalf("unsigned Firefox: %v, opened %v", reasons[len(reasons)-1], opened)
+	if blocker.hideBrowser(ctx, host, firefox, decision, start.Add(61*time.Second)) || len(opened) != before {
+		t.Fatalf("unsigned Firefox was hidden: %v, opened %v", reasons[len(reasons)-1], opened)
 	}
 	signed = true
 	firefox.PID = 52
 	blocker.hideBrowser(ctx, host, firefox, decision, start)
-	blocker.hideBrowser(ctx, host, firefox, decision, start.Add(61*time.Second))
-	if strings.Contains(reasons[len(reasons)-1], "signed") {
-		t.Fatalf("signed Firefox: %v", reasons[len(reasons)-1])
+	if !blocker.hideBrowser(ctx, host, firefox, decision, start.Add(61*time.Second)) {
+		t.Fatal("Firefox without the signed extension it can install was not hidden")
 	}
 }
 

@@ -118,3 +118,29 @@ func TestPostSites(t *testing.T) {
 		}
 	}
 }
+
+func TestSinglePagesAndTheHoldReachTheDecision(t *testing.T) {
+	now := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	config := Config{Timezone: "Europe/Istanbul", Blocking: true, ClosedByDefault: true, PostLimit: PostLimit{PerDay: 1}}
+	config = config.WithPostLimit(PostLimit{SinglePages: true}, now)
+	if config.PostLimitNext != nil {
+		t.Fatal("single pages only is stricter than one post a day and must hold at once")
+	}
+	if err := config.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if d := Evaluate(config, 1, Facts{}, now); !d.SinglePages || d.Posts != nil || d.HoldMinutes != 0 {
+		t.Fatalf("got %+v", d)
+	}
+	config.SettingsLock = SettingsLock{Enabled: true, WaitMinutes: 1440, UnlockMinutes: 15}
+	if d := Evaluate(config, 1, Facts{}, now); d.HoldMinutes != 1440 {
+		t.Fatalf("the lock's wait is not held: %+v", d)
+	}
+	if later := config.WithPostLimit(PostLimit{PerDay: 1}, now); !later.PostLimitAt(now).SinglePages || later.PostLimitNext == nil {
+		t.Fatal("feeds again must wait")
+	}
+	config.Blocking = false
+	if d := ObserveOnly(config, Evaluate(config, 1, Facts{}, now)); d.SinglePages || d.HoldMinutes != 0 {
+		t.Fatalf("basic mode closes nothing: %+v", d)
+	}
+}

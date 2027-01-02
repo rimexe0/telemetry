@@ -151,7 +151,7 @@ func (b *Blocker) ExtensionCheckIn(remote string, incognito *bool) {
 		b.extensions.ports = map[string]string{}
 	}
 	b.extensions.ports[remote] = bundle
-	b.extensions.seen[bundle] = time.Now()
+	b.extensions.seen[bundle] = b.now()
 	if incognito != nil {
 		b.extensions.incognito[bundle] = *incognito
 	}
@@ -190,7 +190,7 @@ func (b *Blocker) ExtensionsSeen() []ExtensionSeen {
 // shows, which tells the profile it runs in.
 func (b *Blocker) ExtensionTabs(remote string, titles []string) {
 	b.ExtensionCheckIn(remote, nil)
-	now := time.Now()
+	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.extensions.init()
@@ -254,7 +254,11 @@ func (b *Blocker) hideBrowser(ctx context.Context, host Host, window desktop.Win
 	}
 	firefox := firefoxBrowsers[window.BundleID]
 	if signedOnly[window.BundleID] && (b.FirefoxSigned == nil || !b.FirefoxSigned()) {
-		canRun = false
+		// Firefox takes only add-ons Mozilla signed. Without one there is
+		// nothing the owner could do to get it back, so a release that could
+		// not be signed never costs them their browser (owner 2027-01-02,
+		// after Firefox kept disappearing on them).
+		return false
 	}
 	b.mu.Lock()
 	b.extensions.init()
@@ -306,9 +310,6 @@ func (b *Blocker) hideBrowser(ctx context.Context, host Host, window desktop.Win
 		return false
 	}
 	reason := browserReason(name, canRun, running && said && incognito, running, firefox, runtime.GOOS == "linux")
-	if signedOnly[window.BundleID] && !canRun {
-		reason = name + " installs only extensions Mozilla signed, and this release's Telemetry extension is not signed, so " + name + " stays hidden while sites are blocked. Use LibreWolf or Helium."
-	}
 	// Linux browsers do not open their Extensions page when another program
 	// asks; browser policy installs the extension there instead.
 	linux := runtime.GOOS == "linux"

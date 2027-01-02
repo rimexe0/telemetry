@@ -176,6 +176,7 @@ print -- "$tag" > "$root/.release"
 
 if [[ -n "${TELEMETRY_STRICT:-}" ]]; then
   say "Installing the system watcher (asks for your password)"
+  print "It starts Telemetry again within a minute when it is stopped or deleted. Taking it out needs a day: you ask, and it goes 24 hours later."
   sudo zsh jobs/install-watchdog.sh
   firefox_note="LibreWolf (and Firefox, with a signed release) install
    it by the policy the system watcher just wrote, or the MDM profile, at

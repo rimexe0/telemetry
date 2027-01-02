@@ -14,6 +14,12 @@ import (
 // hold close them as before. Zero leaves them to the other rules.
 type PostLimit struct {
 	PerDay int `json:"per_day"`
+	// SinglePages closes X, Reddit and YouTube altogether, whatever their
+	// labels, but for one post or video opened from elsewhere, such as a
+	// search engine (owner request 2027-01-02: "individual x and reddit posts
+	// should open but nothing else. same with youtube"). No feed, search or
+	// profile opens, so PerDay then counts nothing.
+	SinglePages bool `json:"single_pages,omitempty"`
 }
 
 func (l PostLimit) Normalize() error {
@@ -23,10 +29,13 @@ func (l PostLimit) Normalize() error {
 	return nil
 }
 
-// Looser reports whether next lets more through: more posts a day, or no
-// limit at all. Switching off waits like a raise, so switching off and on
-// again is no way to a higher limit today.
+// Looser reports whether next lets more through: feeds again after single
+// pages only, more posts a day, or no limit at all. Switching off waits like a
+// raise, so switching off and on again is no way to a higher limit today.
 func (l PostLimit) Looser(next PostLimit) bool {
+	if l.SinglePages || next.SinglePages {
+		return !next.SinglePages
+	}
 	return l.PerDay > 0 && (next.PerDay == 0 || next.PerDay > l.PerDay)
 }
 
@@ -67,7 +76,14 @@ func postDay(location *time.Location, at time.Time) string {
 // stays without a limit.
 func withPostLimit(config Config, decision Decision, at time.Time) Decision {
 	limit := config.PostLimitAt(at)
-	if limit.PerDay == 0 || decision.Mode == ModeEmergency {
+	if decision.Mode == ModeEmergency {
+		return decision
+	}
+	if limit.SinglePages {
+		decision.SinglePages = true
+		return decision
+	}
+	if limit.PerDay == 0 {
 		return decision
 	}
 	location, err := time.LoadLocation(config.Timezone)
@@ -76,6 +92,14 @@ func withPostLimit(config Config, decision Decision, at time.Time) Decision {
 	}
 	decision.Posts = &DayPosts{PerDay: limit.PerDay, Day: postDay(location, at)}
 	return decision
+}
+
+// SinglePageSite reports whether single pages only holds for a host.
+func SinglePageSite(host string) bool {
+	host = strings.ToLower(host)
+	// Not every address of YouTube: music.youtube.com and the sign-in page
+	// have no feed of videos.
+	return PostSite(host) != "" || host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com"
 }
 
 // PostSite names the social site a host belongs to when its posts count

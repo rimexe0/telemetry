@@ -34,7 +34,10 @@ fetch("http://127.0.0.1:5600/api/telemetry/status", { cache: "no-store" })
         : "Nothing is blocked now, and no blocking period is planned in the next 12 hours.";
     }
   })
-  .catch(() => {
+  .catch(async () => {
     mode.textContent = "Telemetry";
-    reason.textContent = "The Telemetry collector is not running, so nothing is blocked.";
+    const { held } = await chrome.storage.local.get("held").catch(() => ({}));
+    reason.textContent = held && Date.now() < held.until
+      ? `Telemetry isn't running. What was closed stays closed until ${new Date(held.until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}.`
+      : "The Telemetry collector is not running, so nothing is blocked.";
   });

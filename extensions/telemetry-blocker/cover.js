@@ -167,6 +167,24 @@
     leftChip(decision.posts.left, decision.posts.per_day);
   }
 
+  // A single X post: posts.js hides every post, and only the one the address
+  // names is shown, so its replies and X's suggestions stay hidden. Another
+  // post opened from it is another address and is asked about afresh.
+  const addressPost = () => (location.pathname.match(/\/status\/(\d+)/) || [])[1];
+  function onlyPost(decision) {
+    if (trimmed && trimmed.trim !== "x") untrim();
+    trimmed = decision;
+    if (!trimStyle) {
+      trimStyle = document.createElement("style");
+      trimStyle.setAttribute("data-telemetry-trim", "");
+      trimStyle.textContent = social.css(social.siteOf(location.hostname)) + '\n[data-testid="sidebarColumn"], aside { display: none !important; }';
+    }
+    if (!trimStyle.isConnected) document.documentElement.append(trimStyle);
+    limiter ??= social.watch({ host: location.hostname, told: tellPosts,
+      claim: (ids, answer) => answer({ limited: true, shown: ids.filter((id) => id === addressPost()), left: 0, per_day: 0 }) });
+    postsTimer ??= setInterval(checkPosts, 1000);
+  }
+
   function checkPosts() {
     if (!trimStyle.isConnected) document.documentElement.append(trimStyle);
     // A post can be on the page a moment before its buttons, by which it is
@@ -189,7 +207,7 @@
       return;
     }
     ending ??= buildEnd();
-    ending.shadow.textContent = social.left(0, perDay);
+    ending.shadow.textContent = trimmed?.trim === "x" ? "Only this post is open." : social.left(0, perDay);
     for (const [name, value] of Object.entries({ top: end.top, left: end.left, width: end.width })) ending.host.style.setProperty(name, value + "px", "important");
     if (!ending.host.isConnected) document.documentElement.append(ending.host);
   }
@@ -468,7 +486,10 @@
       limitPosts(decision);
       return;
     }
-    if (decision && decision.blocked && TRIMS[decision.trim] && !trimFailed) {
+    if (decision && decision.blocked && decision.trim === "x" && social && addressPost() && !trimFailed) {
+      hide();
+      onlyPost(decision);
+    } else if (decision && decision.blocked && TRIMS[decision.trim] && !trimFailed) {
       hide();
       trim(decision);
     } else if (decision && decision.blocked) {

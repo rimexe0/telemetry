@@ -71,7 +71,7 @@ func (b *Blocker) grayscale(ctx context.Context, host Host, now time.Time) {
 		set = desktop.SetGrayscale
 	}
 	b.mu.Lock()
-	decision := DecisionAt(b.timeline, now)
+	decision := b.decisionAt(now)
 	b.loadGrayscale(ctx, host)
 	wanted := decision != nil && decision.Grayscale
 	if !wanted && b.gray.declined {
@@ -161,7 +161,7 @@ func (b *Blocker) askGrayscale(ctx context.Context, host Host, set func(bool) er
 	now := time.Now()
 	b.mu.Lock()
 	b.gray.asking = false
-	decision := DecisionAt(b.timeline, now)
+	decision := b.decisionAt(now)
 	wanted := decision != nil && decision.Grayscale
 	if wanted && choice == 0 {
 		// Sent with the next sample.

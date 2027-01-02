@@ -88,7 +88,7 @@ func (b *Blocker) sitePosts(decision policy.Decision, host, address string) (pol
 // before, and once the posts are seen too.
 func (b *Blocker) postsDecision(decision policy.Decision, host, address string, posts policy.DayPosts, left int) awserver.SiteDecision {
 	result := awserver.SiteDecision{Host: host, Blocked: true, Mode: ModeLabel(decision.Mode), Reason: decision.Reason}
-	if result.Trim = pageTrim(host, address); result.Trim != "" {
+	if result.Trim = pageTrim(host, address, false); result.Trim != "" {
 		return result
 	}
 	result.Trim, result.Posts = "posts", &awserver.PostsLeft{PerDay: posts.PerDay, Left: left}
@@ -103,7 +103,7 @@ func (b *Blocker) postsDecision(decision policy.Decision, host, address string, 
 // counts the new ones.
 func (b *Blocker) ShowPosts(host string, ids []string) awserver.PostsShown {
 	b.mu.Lock()
-	decision := DecisionAt(b.timeline, time.Now())
+	decision := b.decisionAt(b.now())
 	b.mu.Unlock()
 	reply := awserver.PostsShown{Shown: []string{}}
 	site := policy.PostSite(host)

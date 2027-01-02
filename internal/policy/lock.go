@@ -71,6 +71,19 @@ func (l SettingsLock) Looser(next SettingsLock) bool {
 	return fewerLockTimes || morePinTimes || shorterWait || next.UnlockMinutes > l.UnlockMinutes
 }
 
+// withHold tells devices how long to keep what is closed closed when they no
+// longer hear from Telemetry. A lock that opens only after a wait would be
+// worth nothing if stopping the app opened everything at once, so without the
+// app the same wait holds (owner request 2027-01-02). It also takes the place
+// of the phone's emergency button, which opened everything in one tap. Without
+// a waiting lock nothing is held, as before.
+func withHold(config Config, decision Decision, at time.Time) Decision {
+	if lock := config.SettingsLockAt(at); lock.Enabled {
+		decision.HoldMinutes = lock.WaitMinutes
+	}
+	return decision
+}
+
 // SettingsLockAt is the settings lock in force at an instant.
 func (c Config) SettingsLockAt(at time.Time) SettingsLock {
 	return ruleAt(c.Timezone, c.SettingsLock, c.SettingsLockNext, c.SettingsLockNextFrom, at)
